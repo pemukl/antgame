@@ -705,3 +705,57 @@ and the 600 px edge cap; Phase 3 gains the outbound ledge, seed-ferry job,
 flower old-age, and the garden cap; Phase 4's milestone unlocks now also
 raise the garden cap. The §5 headline numbers have been updated to match
 this section.
+
+---
+
+## 8. v8 — playtest-driven tuning + the next cooperative levers (2026-07)
+
+A fresh headless playtest of the shipped v7 (harness, 20× 8-year runs, plus a
+live browser session at Year 3) found the colony **stable and pretty but flat
+and clogged**: 20/20 survival with the queen pinned at 100 HP and danger-time
+**0.0s** (no arc), sugar **glutting past 100** with the docks reading ⚠ JAM (no
+scaling sink), and **Bloom idle ~⅓ of seasons** (10.6 idle seasons, 9.2 cmds/min
+vs Burrow's 15) staring at a meadow full of nectar it can't reach once the
+segment budget is spent. The four fun/cozy/coop/humming pillars each have a
+lever; ① shipped, ②–③ are specced here.
+
+### ① Sugar breathes; winter is a preparable drawdown — **DONE (v8)**
+Sugar had almost no sink: `(ants+1)/100` per second, with the queen and brood
+eating none of it, so it gluts. Fix (server/game.js): `ANT_RATION 100 → 82` and
+`WINTER_EAT_MULT 2.5 → 2.9`, so the whole colony drinks its hoard proportionally
+and winter multiplies the burn. Measured effect (40-run batches): sugar stops
+glutting and now **swings 13–76 across the year**; danger-time rises **0 → ~3s**
+(a real, gentle seasonal tide); survival holds **≈97.5%** with the bot partner
+— a careless winter is a *scare*, not a death, and `📢 Warn`/hoarding finally
+buy a visible margin. Soft-fail structure (protein-diet fallback, only fully
+empty stores hurt the queen, healing +3/s) is unchanged. *Also this pass:
+Burrow's worker slider is now "Inside workers" (inverted from Outside), and no
+longer snaps back to the server value on every state tick — it only re-syncs
+when the allocation or headcount genuinely changes, so tapping an egg to feed
+it never stomps your setting.*
+
+### ② Milestones should unlock **new verbs**, not just bigger numbers — *next*
+Today a milestone grants only `+2 segments / +1 garden cap`; growth *inflates*
+instead of *unfolding*, which is why late game feels samey. Lowest-risk, most
+on-theme unlock is **aphid dairy for Bloom** (already in DESIGN, unbuilt): at a
+mid milestone, Bloom can found one renewable nectar **herd** on a flower; it
+out-yields a plain flower but **empties**, so you *walk the herd to a fresh
+stem* — a continuous, tactile Bloom verb (the idle-killer) and a fragile thing
+to shepherd (gentle stakes). Slice 1: a single herd, no winter-storage rule.
+Later slices add the caste ladder (bigs → repletes) as further milestone verbs.
+
+### ③ Give Bloom weather work that **protects Burrow** — the coop heart — *next*
+Bloom and Burrow currently run parallel loops joined only by the seed conveyor.
+Wire Bloom's two unbuilt DESIGN structures to Burrow's climate so the players
+share one board: a **drainage channel** Bloom digs in autumn **lowers the damp
+line** creeping toward Burrow's deep winter wing; **shade** Bloom raises in
+summer **preserves nectar through drought** and eases the bake on shallow
+gardens. Now Bloom's spare-segment actions directly relieve *Burrow's* pinch —
+"I've got the damp, you hold the frost." This is the single biggest lever for
+the **cooperative** pillar and also soaks up Bloom's idle third. Bigger surface
+(sim + client render + input), so it lands after ②.
+
+Supporting tweaks noted for a later pass: score rewards **throughput** (deliveries,
+hatches, comfortable seasons) rather than `floor(storeTotal/5)` which pays you to
+hoard; and lean the dock JAM into a shared **flow meter** with a small colony-wide
+hum when kept clear — a "we're playing the same song" beat.
