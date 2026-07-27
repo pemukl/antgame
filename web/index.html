@@ -55,7 +55,7 @@ if (location.protocol === 'https:' && location.hostname === 'shnei.de') {
     <button class="tool" data-tool="fill" title="remove rooms and backfill tunnels">🧱 Fill</button>
   </span>
   <button id="broodBtn" title="when ON, workers carry protein to the queen and she lays into an adjacent nursery">🍼 Brood: ON</button>
-  <label class="alloc">Inside workers: <b id="allocVal">4</b>
+  <label class="alloc" title="workers kept indoors — they nurse, farm and haul, and every one of them warms the nest they stand in. Fewer outside means less food but a snugger burrow.">Inside workers: <b id="allocVal">4</b>
     <input type="range" id="allocSlider" min="0" max="12" value="4">
   </label>
 </div>
@@ -82,10 +82,11 @@ if (location.protocol === 'https:' && location.hostname === 'shnei.de') {
       </div>
       <div class="rolecard burrow">
         <h2>⛏️ Burrow</h2>
-        <p>Farm the underside: seed fungus gardens, harvest them, feed the
-           brood, and keep everyone in the comfort band between the creeping
-           frost and the rising damp. Your gardens make the seeds Bloom
-           plants above.</p>
+        <p>Farm the underside: seed fungus gardens, harvest them, and feed the
+           brood. Your nest makes its own warmth — every ant indoors is a little
+           stove, the queen is the hearth, fungus beds smoulder. Dig snug, keep
+           good company, and watch the glow spread. Your gardens make the seeds
+           Bloom plants above.</p>
         <button id="joinBurrow">Play Burrow</button>
         <p class="taken hidden" id="burrowTaken">taken</p>
       </div>

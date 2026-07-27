@@ -220,8 +220,12 @@ function onState() {
     $('storeInfo').innerHTML =
       `🍯 <b>${s.store.sugar}</b> · 🥩 <b>${s.store.protein}</b> / ${s.caps.total}` +
       ` · 🌰 ${s.seeds.store + s.seeds.ledge}` + (s.proteinDiet ? ' <b style="color:#a05030">protein diet</b>' : '');
-    $('queenInfo').innerHTML = `👑 ${s.queenHP}%` +
-      (s.queenStress ? ' <b style="color:#a02020">STRESSED</b>' : '') +
+    // her chamber's warmth, coloured by how the brood feels about it
+    const qc = s.queenDegC;
+    const qcol = qc >= 24 ? '#c07a20' : qc >= 14 ? '#5a7a3a' : qc >= 6 ? '#3a6a95' : '#a02020';
+    $('queenInfo').innerHTML = `👑 ${s.queenHP}% · <b style="color:${qcol}">${qc}°</b>` +
+      (s.queenStress ? ' <b style="color:#a02020">TOO COLD</b>'
+        : s.queenChilly ? ' <b style="color:#3a6a95">chilly</b>' : '') +
       (s.starving ? ' <b style="color:#a02020">STARVING</b>' : '') +
       ` · 🥚 ${s.eggs.length} · egg 🥩${s.queenFed}/${s.eggProtein} · 🍄 ${s.gardenCount}/${s.gardenCap}`;
     $('broodBtn').textContent = s.broodOn ? '🍼 Brood: ON' : '🍼 Brood: OFF';
@@ -967,6 +971,27 @@ canvas.addEventListener('mousemove', (ev) => {
   hover = { c: Math.floor((x - geo.ox) / geo.cell), r: Math.floor((y - geo.oy) / geo.cell) };
 });
 
+// Floor colour by temperature. Three stops so the middle of the range — the
+// temperatures you actually live at — still shows movement: frozen slate blue,
+// through the neutral earth brown, up to a warm ember.
+const HEAT_STOPS = [
+  { t: -2, c: [52, 72, 102] },
+  { t: 12, c: [64, 58, 58] },
+  { t: 19, c: [69, 49, 33] },
+  { t: 27, c: [116, 68, 30] },
+  { t: 36, c: [158, 92, 32] },
+];
+function heatColor(t) {
+  let a = HEAT_STOPS[0], b = HEAT_STOPS[HEAT_STOPS.length - 1];
+  if (t <= a.t) return `rgb(${a.c.join(',')})`;
+  if (t >= b.t) return `rgb(${b.c.join(',')})`;
+  for (let i = 0; i < HEAT_STOPS.length - 1; i++) {
+    if (t >= HEAT_STOPS[i].t && t <= HEAT_STOPS[i + 1].t) { a = HEAT_STOPS[i]; b = HEAT_STOPS[i + 1]; break; }
+  }
+  const k = (t - a.t) / (b.t - a.t || 1);
+  return `rgb(${a.c.map((v, i) => Math.round(v + (b.c[i] - v) * k)).join(',')})`;
+}
+
 function drawBurrow(s) {
   const seasonName = s.seasons[s.seasonIdx].name;
   const geo = burrowGeom(s);
@@ -992,12 +1017,28 @@ function drawBurrow(s) {
       const ch = s.grid[r][c];
       const x = ox + c * cell, y = oy + r * cell;
       if (ch === '#') {
+        // undug earth carries the season's gradient too, faintly — so you can
+        // see the cold soaking down from the sky and the steady warm deep
+        const et = s.heat && s.heat[r] ? s.heat[r][c] : 14;
         ctx.fillStyle = r >= 14 ? '#5e4429' : '#7a5b3c';
+        ctx.fillRect(x, y, cell - 1, cell - 1);
+        const ew = Math.max(-1, Math.min(1, (et - 16) / 18));
+        ctx.fillStyle = ew >= 0
+          ? `rgba(210,140,60,${(0.20 * ew).toFixed(3)})`
+          : `rgba(120,160,210,${(0.26 * -ew).toFixed(3)})`;
         ctx.fillRect(x, y, cell - 1, cell - 1);
         continue;
       }
-      ctx.fillStyle = '#453121';
+      // The floor IS the thermometer: a cold room reads slate blue, a snug one
+      // glows like an ember. This is the nest's climate now — you should be
+      // able to see where it is nice to be without reading a single number.
+      const ht = s.heat && s.heat[r] ? s.heat[r][c] : 19;
+      ctx.fillStyle = heatColor(ht);
       ctx.fillRect(x, y, cell - 1, cell - 1);
+      if (ht >= 26) {   // the hearth glow of a genuinely snug chamber
+        ctx.fillStyle = `rgba(255,190,90,${(0.10 + 0.020 * Math.min(8, ht - 26)).toFixed(3)})`;
+        ctx.fillRect(x, y, cell - 1, cell - 1);
+      }
       if (ch === 'S') {
         ctx.strokeStyle = '#c8a86a'; ctx.lineWidth = 2;
         ctx.strokeRect(x + 2, y + 2, cell - 5, cell - 5);
@@ -1025,24 +1066,20 @@ function drawBurrow(s) {
     }
   }
 
-  // the two climate lines — the whole strategy on two moving rulers
-  const fy = oy + s.frostRow * cell;
+  // the damp is the only ruler left — the frost line is gone, replaced by the
+  // warmth painted on every floor above
   const dy = oy + s.dampRow * cell;
-  // soft tints so rooms and tunnels stay readable underneath the bands
-  ctx.fillStyle = 'rgba(220,235,248,0.20)';
-  ctx.fillRect(ox, oy, gw, Math.max(0, fy - oy));
   ctx.fillStyle = 'rgba(70,120,170,0.20)';
   ctx.fillRect(ox, dy, gw, Math.max(0, oy + s.gridDim.rows * cell - dy));
   ctx.font = '11px sans-serif'; ctx.textAlign = 'right';
-  ctx.strokeStyle = 'rgba(230,240,250,0.95)'; ctx.setLineDash([6, 5]); ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(ox, fy); ctx.lineTo(ox + gw, fy); ctx.stroke();
+  ctx.setLineDash([6, 5]); ctx.lineWidth = 1.5;
   ctx.strokeStyle = 'rgba(120,180,225,0.95)';
   ctx.beginPath(); ctx.moveTo(ox, dy); ctx.lineTo(ox + gw, dy); ctx.stroke();
   ctx.setLineDash([]);
-  ctx.fillStyle = 'rgba(235,244,252,0.95)';
-  ctx.fillText(seasonName === 'Winter' ? '❄ FROST — it creeps down all winter'
-    : (s.drought ? (s.shade > 0 ? '☀ DRY — 🌸 Bloom\'s shade is holding it off' : '☀ DRY — the drought bakes the shallows')
-                 : '❄ frost line'), ox + gw - 4, fy - 3);
+  // the sky's mood, at the mouth of the nest — the cold you are keeping out
+  ctx.fillStyle = 'rgba(235,244,252,0.95)'; ctx.textAlign = 'left';
+  ctx.fillText(`outside ${s.outT}°` + (s.drought ? ' ☀ dry' : '') + (s.raining ? ' 🌧' : ''), ox + 4, oy - 20);
+  ctx.textAlign = 'right';
   ctx.fillStyle = 'rgba(180,215,240,0.95)';
   ctx.fillText(seasonName === 'Spring' ? '💧 DAMP — it rises with the melt' : '💧 damp line', ox + gw - 4, dy - 3);
   // Bloom's channels, made visible where Burrow feels them: a ghost line at the
@@ -1073,14 +1110,15 @@ function drawBurrow(s) {
   }
   ctx.setLineDash([]);
 
-  // eggs: progress ring; 💤 out of warmth, ❄/💧 out of comfort, 🍼 hungry
+  // eggs: progress ring; 💤 too far from the queen, ❄ chilly room, 🍼 hungry
   const hungryCells = new Set();
   for (const e of s.eggs) {
     const siblings = s.eggs.filter(x => x.c === e.c && x.r === e.r);
     const idx = siblings.indexOf(e);
     const x = ox + e.c * cell + cell * 0.25 + idx * cell * 0.25;
     const y = oy + e.r * cell + cell * 0.68;
-    const stalled = !e.w || !e.f || !e.ok;
+    const chilly = (e.fit || 0) < 0.4;
+    const stalled = !e.w || !e.f || chilly;
     if (!e.f) hungryCells.add(e.c + ',' + e.r);
     ctx.globalAlpha = stalled ? 0.45 : 1;
     ctx.fillStyle = '#f5efdc';
@@ -1090,9 +1128,7 @@ function drawBurrow(s) {
     ctx.globalAlpha = 1;
     if (stalled && e.f) {
       ctx.fillStyle = 'rgba(200,225,245,0.95)'; ctx.font = `${Math.floor(cell * 0.3)}px sans-serif`; ctx.textAlign = 'center';
-      ctx.fillText(!e.ok
-        ? (e.r < s.frostRow ? (seasonName === 'Winter' ? '❄' : '☀') : '💧')
-        : (!e.w ? '💤' : ''), x, y - cell * 0.25);
+      ctx.fillText(chilly ? '❄' : (!e.w ? '💤' : ''), x, y - cell * 0.25);
     }
   }
   for (const key of hungryCells) {

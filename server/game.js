@@ -100,6 +100,30 @@ const SEASONS = [
   { name: 'Winter', len: 25, events: [] },
 ];
 
+// ---------- warmth: the nest makes its own climate ----------
+// The old frost line was a ruler that moved and you obeyed it — one dimension,
+// solved after year one (the queen lived in two rows, 90% of the game). Warmth
+// replaces it with a field the COLONY produces: every ant indoors is a little
+// stove, the queen is a big one, fungus compost smoulders. Open tunnels bleed
+// heat to the sky; packed earth holds it in. So a warm nest is one you dug
+// snugly and filled with company — cosy is the mechanic, not just the mood.
+const DEEP_T = 14;                // °C the earth settles to, far from the sky
+const THERMAL_D = 12;             // rows over which the ground forgets the season
+const OUTSIDE_T = { Spring: 12, Summer: 25, Autumn: 8, Winter: -4 };
+const HEAT_DIFF = 1.35;           // °/s exchanged between two open neighbours
+const HEAT_EARTH = 0.32;          // °/s each cell is pulled toward its native soil
+const HEAT_ANT = 2.6;             // °/s a worker radiates into its own cell
+const HEAT_QUEEN = 5.0;           // °/s the queen radiates — she is the hearth
+const HEAT_GARDEN = 2.6;          // °/s a growing fungus bed gives off (compost)
+const HEAT_SKY = 3.4;             // °/s a dug cell at the surface trades with the air
+// What the rooms want. These bands are deliberately WIDE: warmth is a dial on
+// how fast things go, not a gate on whether they go at all. A chilly nursery
+// dawdles at 0.7×, a snug one races at 1.5× — you feel the difference over a
+// season without ever being stopped dead or nagged.
+const BROOD_T = { lo: 6, hi: 36, best: 28 };
+const GARDEN_T = { lo: 4, hi: 32, best: 21 };
+const QUEEN_T = { chill: 8, cold: 2 };   // below chill she stops laying; below cold she loses HP
+
 // ---------- climate bands ----------
 // Two lines, both always visible, both moving slowly. Comfort is between
 // them. The peaks OVERLAP at row 7.5 on purpose: no row is safe all year,
@@ -131,24 +155,90 @@ function dampRow(g) {
   return Math.min(14, d + WORK_DRAIN * drainPower(g));
 }
 function inComfort(g, r) { return r >= frostRow(g) && r < dampRow(g); }
-// how bad is this row right now? 0 = comfy, else rows beyond the line.
-// Damage scales with depth-beyond so a near-miss is a scar and sustained
-// neglect is fatal (a queen 5 rows into the frost loses ~8 HP/s).
-function bandStress(g, r) {
-  const f = frostRow(g), d = dampRow(g);
-  if (r < f) return f - r;
-  if (r >= d) return r - d + 1;
-  return 0;
+
+// ---------- the heat field ----------
+// Surface air by season, nudged by the weather and by Bloom's shade (which now
+// earns its keep in summer by keeping the sun off the roof).
+function outsideT(g) {
+  let t = OUTSIDE_T[season(g).name];
+  if (g.drought) t += 6 - 2.0 * shadePower(g);
+  else if (g.raining) t -= 3;
+  if (season(g).name === 'Summer') t -= 1.6 * shadePower(g);
+  return t;
 }
-// the queen never feels a surface drought (that's a farming concern — eggs
-// and gardens stall); only the winter frost and the rising damp touch her
+// Undisturbed soil: the sky's mood at the top, the steady deep earth below.
+function earthT(g, r) {
+  const out = outsideT(g);
+  return out + (DEEP_T - out) * Math.min(1, r / THERMAL_D);
+}
+function cellT(g, c, r) {
+  const cell = g.grid[r][c];
+  return cell.dug ? cell.t : earthT(g, r);
+}
+// How happy is a temperature for a given room? 1 at its best, tapering to 0 at
+// the edges of what it will tolerate. Nothing here ever kills — it only slows.
+function tempFit(t, band) {
+  if (t <= band.lo || t >= band.hi) return 0;
+  const span = t < band.best ? band.best - band.lo : band.hi - band.best;
+  return span <= 0 ? 1 : 1 - Math.abs(t - band.best) / span;
+}
+function updateHeat(g, dt) {
+  const rows = GRID.rows, cols = GRID.cols;
+  // 1. who is radiating, and where
+  const add = [];
+  for (let r = 0; r < rows; r++) add.push(new Float64Array(cols));
+  for (const a of g.ants) {
+    if (a.side !== 'in') continue;
+    const c = Math.max(0, Math.min(cols - 1, Math.floor(a.x)));
+    const r = Math.max(0, Math.min(rows - 1, Math.floor(a.y)));
+    if (g.grid[r][c].dug) add[r][c] += HEAT_ANT;
+  }
+  {
+    const qc = g.queenCell;
+    if (g.grid[qc.r] && g.grid[qc.r][qc.c] && g.grid[qc.r][qc.c].dug) add[qc.r][qc.c] += HEAT_QUEEN;
+  }
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const cell = g.grid[r][c];
+    if (cell.kind === 'garden' && cell.gs > 0) add[r][c] += HEAT_GARDEN;
+  }
+  // 2. relax the field: neighbours share, the surrounding soil pulls back,
+  //    and anything open to the surface trades hard with the sky
+  const next = [];
+  for (let r = 0; r < rows; r++) next.push(new Float64Array(cols));
+  const out = outsideT(g);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cell = g.grid[r][c];
+      if (!cell.dug) { next[r][c] = cell.t; continue; }
+      let flux = 0;
+      // open neighbours exchange freely; packed earth only leaks toward its own
+      // native temperature, which is what makes a snug chamber snug
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nc = c + dc, nr = r + dr;
+        if (nc < 0 || nr < 0 || nc >= cols || nr >= rows) continue;
+        const nb = g.grid[nr][nc];
+        if (nb.dug) flux += HEAT_DIFF * (nb.t - cell.t);
+        else flux += HEAT_EARTH * (earthT(g, nr) - cell.t);
+      }
+      if (r === 0) flux += HEAT_SKY * (out - cell.t);   // the mouth of the nest
+      next[r][c] = cell.t + (flux + add[r][c]) * dt;
+    }
+  }
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    if (g.grid[r][c].dug) g.grid[r][c].t = next[r][c];
+  }
+}
+// how deep into the wet is this row? 0 = dry. (The frost half of the old
+// two-line band is gone — warmth replaced it; see updateHeat.)
+function bandStress(g, r) {
+  const d = dampRow(g);
+  return r >= d ? r - d + 1 : 0;
+}
+// Superseded by the heat field: the queen's comfort is now the temperature of
+// the room she is actually sitting in (see the warmth block in tick), not her
+// distance from a ruler. Kept only as the damp half, for the wet cellar rule.
 function queenBandStress(g) {
-  let f = 2;
-  if (season(g).name === 'Winter') f = 2 + (frostPeak(g) - 2) * (g.seasonT / season(g).len);
-  const d = dampRow(g), r = g.queenCell.r;
-  if (r < f) return f - r;
-  if (r >= d) return r - d + 1;
-  return 0;
+  return bandStress(g, g.queenCell.r);
 }
 
 let TOAST_SEQ = 1, SOURCE_SEQ = 1, EDGE_SEQ = 1, EGG_SEQ = 1, CARD_SEQ = 1, WORK_SEQ = 1;
@@ -186,6 +276,7 @@ function createGame() {
       sugar: 0, protein: 0,           // stockpile contents (mixed)
       gs: 0, gt: 0, gh: 0, gp: 0,     // garden: stage, stage-progress, harvest count, pieces waiting
       leakT: 0,
+      t: DEEP_T,                      // °C — set to the native soil just below
     })));
   }
   // starter nest: entrance corridor, a short shaft, the queen's quarters
@@ -195,6 +286,7 @@ function createGame() {
     [3,2],[3,3],[5,2],[5,3],          // living quarters
   ];
   for (const [c, r] of predug) g.grid[r][c].dug = true;
+  for (let r = 0; r < GRID.rows; r++) for (let c = 0; c < GRID.cols; c++) g.grid[r][c].t = earthT(g, r);
   g.grid[2][5].kind = 'stockpile'; g.grid[2][5].sugar = 8;
   g.grid[3][5].kind = 'stockpile'; g.grid[3][5].sugar = 2; g.grid[3][5].protein = 2;
   g.grid[3][3].kind = 'nursery';
@@ -593,6 +685,7 @@ function tick(g, dt) {
   updateWeather(g, dt);
   updateSources(g, dt);
   updateWorks(g, dt);
+  updateHeat(g, dt);
 
   // segments find their way back after erases
   for (const r of [...g.refunds]) {
@@ -630,28 +723,29 @@ function tick(g, dt) {
     g.queenCell = cellOf(g.queen.x, g.queen.y);
   }
 
-  // ---- climate: everything outside comfort stalls; only the queen can die ----
-  const qStress = queenBandStress(g);
+  // ---- warmth: the queen wants a warm room, and warmth is something you make ----
+  // Two soft steps and only one of them bites: below `chill` she stops laying
+  // (a hint), below `cold` she slowly loses heart (the only fatal neglect).
+  // The fix is never "obey a ruler" — it's huddle, dig snug, or carry her to
+  // the warm room you built.
+  const qT = cellT(g, g.queenCell.c, g.queenCell.r);
+  const qDamp = g.queenCell.r >= dampRow(g);
+  const qStress = (qT < QUEEN_T.cold ? (QUEEN_T.cold - qT) / 4 : 0) + (qDamp ? 1 : 0);
   g.queenBandToastT -= dt;
   g.bandWarnT -= dt;
-  // predictive warning: the line is CLOSING ON the queen but hasn't reached
-  // her — a heads-up you can act on, not a punishment you react to
-  if (qStress === 0 && g.bandWarnT <= 0) {
-    if (winter && g.queenCell.r - frostRow(g) < 1.8 && g.seasonT < season(g).len - 3) {
-      g.bandWarnT = 18;
-      toast(g, '⚠ The frost is creeping toward the queen — carry her deeper!', true, 'burrow');
-    } else if (sn === 'Spring' && g.seasonT < season(g).len * 0.5 && dampRow(g) - g.queenCell.r < 1.8) {
-      g.bandWarnT = 18;
-      toast(g, '⚠ The damp is rising toward the queen — carry her up!', true, 'burrow');
-    }
+  // a heads-up while it is still only chilly — something you can act on
+  if (qStress <= 0 && g.bandWarnT <= 0 && (qT < QUEEN_T.chill || dampRow(g) - g.queenCell.r < 1.2)) {
+    g.bandWarnT = 20;
+    toast(g, qT < QUEEN_T.chill
+      ? `⚠ The queen's chamber is down to ${Math.round(qT)}° — bring the workers home, or dig her somewhere snugger.`
+      : '⚠ The damp is rising toward the queen — carry her up!', true, 'burrow');
   }
   if (qStress > 0) {
-    g.queenHP -= (2 + 1.2 * (qStress - 1)) * dt;
+    g.queenHP -= (2 + 1.2 * qStress) * dt;
     if (g.queenBandToastT <= 0) {
       g.queenBandToastT = 12;
-      const cold = g.queenCell.r < frostRow(g);
-      toast(g, cold ? '⚠ The queen shivers above the frost line — carry her down!' :
-        '⚠ The queen sits in the rising damp — carry her up!', true, 'all');
+      toast(g, qDamp ? '⚠ The queen sits in the rising damp — carry her up!'
+        : `⚠ The queen is cold (${Math.round(qT)}°) — huddle the colony around her!`, true, 'all');
     }
   }
 
@@ -668,9 +762,14 @@ function tick(g, dt) {
   for (const e of g.eggs) {
     const d = Math.hypot(e.c + 0.5 - g.queen.x, e.r + 0.5 - g.queen.y);
     e.w = d <= 3.5;
-    e.ok = inComfort(g, e.r);
-    if (e.w && e.ok && e.fedT > 0) {
-      e.t += dt * (e.r <= 5 ? 1.25 : 1);   // shallow nurseries hatch faster — summer wants you high
+    // brood grows at the speed of its own room: a snug nursery packed with
+    // nurses races, a draughty one merely dawdles. It never dies of cold.
+    const et = cellT(g, e.c, e.r);
+    e.fit = tempFit(et, BROOD_T);
+    e.ok = e.fit > 0;
+    e.degC = Math.round(et);
+    if (e.w && e.fedT > 0) {
+      e.t += dt * (0.25 + 1.25 * e.fit);   // never fully stalls — cold only dawdles
       e.fedT -= dt;
     }
   }
@@ -686,12 +785,18 @@ function tick(g, dt) {
     return true;
   });
 
-  // gardens grow only in comfort; stalls are shown, never punished
+  // fungus ripens at the pace of its own chamber — mild and out of the wet.
+  // A cold bed only sleeps; stalls are shown, never punished.
+  const dRowG = dampRow(g);
   for (let r = 0; r < GRID.rows; r++) for (let c = 0; c < GRID.cols; c++) {
     const cell = g.grid[r][c];
-    if (cell.kind !== 'garden' || cell.gs <= 0 || cell.gs >= GARDEN_STAGES) continue;
-    if (!inComfort(g, r)) continue;
-    cell.gt += dt;
+    if (cell.kind !== 'garden') continue;
+    // every bed knows how it feels, even an empty one — that's what tells you
+    // whether this is a good place to sow
+    const fit = tempFit(cellT(g, c, r), GARDEN_T) * (r >= dRowG ? 0.35 : 1);
+    cell.fit = fit;
+    if (cell.gs <= 0 || cell.gs >= GARDEN_STAGES || fit <= 0) continue;
+    cell.gt += dt * (0.3 + 1.2 * fit);
     if (cell.gt >= GARDEN_STAGE_TIME) { cell.gt = 0; cell.gs++; }
   }
 
@@ -1273,7 +1378,7 @@ function command(g, role, cmd) {
       const left = Math.ceil(season(g).len - g.seasonT);
       if (sn === 'Autumn' && !g.warnWinter) {
         g.warnWinter = true;
-        toast(g, `⚠ 🌸 Bloom warns: WINTER in ~${left}s — hoard sugar, carry the queen down! (a warned colony works faster)`, true, 'burrow');
+        toast(g, `⚠ 🌸 Bloom warns: WINTER in ~${left}s — hoard sugar and bring the colony home; a full nest keeps itself warm. (a warned colony works faster)`, true, 'burrow');
       } else if (sn === 'Winter' && !g.warnMelt) {
         g.warnMelt = true;
         toast(g, `⚠ 🌸 Bloom warns: the THAW in ~${left}s — the damp will rise, plan the queen's climb!`, true, 'burrow');
@@ -1386,7 +1491,12 @@ function publicState(g) {
       stocks.push({ c, r, s: cell.sugar, p: cell.protein });
     }
     if (cell.kind === 'garden') {
-      gardens.push({ c, r, st: cell.gs, t: Math.round(cell.gt), pc: cell.gp, ok: inComfort(g, r) ? 1 : 0 });
+      gardens.push({
+        c, r, st: cell.gs, t: Math.round(cell.gt), pc: cell.gp,
+        // a bed is "ok" when its own chamber is warm enough to ripen it
+        ok: (cell.fit === undefined ? 1 : (cell.fit > 0.05 ? 1 : 0)),
+        fit: Math.round((cell.fit === undefined ? 1 : cell.fit) * 100) / 100,
+      });
     }
   }
   const totals = storeTotals(g);
@@ -1409,7 +1519,10 @@ function publicState(g) {
     seeds: { store: g.seedStore, ledge: g.ledge },
     dock: g.dock, desiredOutside: g.desiredOutside, recall: g.recall,
     queenHP: Math.round(g.queenHP), starving: g.starving, proteinDiet: g.proteinDiet,
-    queenStress: queenBandStress(g) > 0,
+    // she is only "stressed" when she is genuinely too cold or sat in the damp
+    queenStress: cellT(g, g.queenCell.c, g.queenCell.r) < QUEEN_T.cold
+      || g.queenCell.r >= dampRow(g),
+    queenChilly: cellT(g, g.queenCell.c, g.queenCell.r) < QUEEN_T.chill,
     queenCell: g.queenCell,
     queen: { x: Math.round(g.queen.x * 100) / 100, y: Math.round(g.queen.y * 100) / 100, moving: g.queen.path.length > 0 },
     queenFed: g.queenFed, broodOn: g.broodOn,
@@ -1417,6 +1530,12 @@ function publicState(g) {
     prepared: g.prepared,
     frostRow: Math.round(frostRow(g) * 10) / 10,
     dampRow: Math.round(dampRow(g) * 10) / 10,
+    // the heat field, one rounded °C per cell (row-major arrays)
+    heat: g.grid.map((row, r) => row.map((cell, c) =>
+      Math.round(cell.dug ? cell.t : earthT(g, r)))),
+    outT: Math.round(outsideT(g)),
+    broodT: BROOD_T, gardenT: GARDEN_T, queenT: QUEEN_T,
+    queenDegC: Math.round(cellT(g, g.queenCell.c, g.queenCell.r)),
     // both players see the works: Bloom builds them, Burrow feels them
     works: g.works.map(w => ({
       id: w.id, x: Math.round(w.x), y: Math.round(w.y), kind: w.kind,
@@ -1445,6 +1564,7 @@ function publicState(g) {
     eggs: g.eggs.map(e => ({
       c: e.c, r: e.r, t: Math.round(e.t), w: e.w ? 1 : 0,
       f: e.fedT > 0 ? 1 : 0, ok: e.ok === false ? 0 : 1,
+      fit: Math.round((e.fit || 0) * 100) / 100, degC: e.degC || 0,
     })),
     postcard: g.postcard,
     toasts: g.toasts,
@@ -1455,4 +1575,5 @@ function publicState(g) {
 module.exports = {
   createGame, tick, command, publicState, SEASONS, storeTotals, stockCaps,
   frostRow, dampRow, inComfort, GRID, score,
+  cellT, tempFit, outsideT, earthT, BROOD_T, GARDEN_T,
 };
