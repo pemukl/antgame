@@ -14,6 +14,7 @@ let curr = null, prev = null, currAt = 0, prevAt = 0;
 let tool = 'dig';
 const seenToasts = new Set();
 let rainDrops = [];
+const lastAlloc = { out: null, ants: null };   // guards the inside-workers slider from state-tick resets
 
 // ---------- tiny synth (no assets) ----------
 let audio = null, muted = false;
@@ -111,9 +112,13 @@ for (const b of document.querySelectorAll('.tool')) {
     document.querySelectorAll('.tool').forEach(x => x.classList.toggle('active', x === b));
   };
 }
+// the slider is "inside workers" (nurses & farmers); the rest go out foraging.
+// we keep the server's model (desiredOutside) and just invert at the edge.
 $('allocSlider').oninput = (e) => {
-  $('allocVal').textContent = e.target.value;
-  cmd({ type: 'alloc', n: +e.target.value });
+  const inside = +e.target.value;
+  const total = (curr && curr.ants) ? curr.ants.length : inside;
+  $('allocVal').textContent = inside;
+  cmd({ type: 'alloc', n: Math.max(0, total - inside) });
 };
 
 async function pollLobby() {
@@ -214,10 +219,17 @@ function onState() {
     }
     const slider = $('allocSlider');
     slider.max = Math.max(1, s.ants.length);
-    if (document.activeElement !== slider) {
-      slider.value = s.desiredOutside;
-      $('allocVal').textContent = s.desiredOutside;
+    const inside = Math.max(0, s.ants.length - s.desiredOutside);
+    // only push the server value onto the slider when it (or the headcount)
+    // actually changed — otherwise every state tick (e.g. after you tap an egg
+    // to feed it) would snap the slider back and stomp what you just set.
+    const changed = s.desiredOutside !== lastAlloc.out || s.ants.length !== lastAlloc.ants;
+    if (document.activeElement !== slider && changed) {
+      slider.value = inside;
+      $('allocVal').textContent = inside;
     }
+    lastAlloc.out = s.desiredOutside;
+    lastAlloc.ants = s.ants.length;
     // first-game nudge: the garden is the heart of Burrow's loop
     const gbtn = document.querySelector('[data-tool="garden"]');
     if (gbtn) gbtn.classList.toggle('pulse', s.gardenCount === 0 && s.year === 1);

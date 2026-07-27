@@ -31,8 +31,14 @@ const QUEEN_SPEED = 0.8;
 
 // ---------- economy ----------
 const STOCK_CAP = 10;             // pieces per stockpile cell, sugar+protein mixed
-const ANT_RATION = 100;           // s of colony time one sugar feeds one mouth
-const WINTER_EAT_MULT = 2.5;
+// Sugar is meant to breathe, not glut. One mouth burns a sugar every ANT_RATION
+// seconds; the whole colony eats proportionally, so a big nest drinks its hoard
+// faster. Winter multiplies the burn — the season you hoard against and warm
+// through together. Tuned (82 / 2.9) so a hoarding, warned colony coasts the
+// winter with a comfortable margin, while a careless one runs the stores low
+// and the queen takes a gentle, recoverable chill — a scare, not a death.
+const ANT_RATION = 82;            // s of colony time one sugar feeds one mouth
+const WINTER_EAT_MULT = 2.9;
 const FAMINE_DEATH = 25;          // s of empty stores between worker deaths (soft)
 const FREEZE_LIMIT = 8;           // s an ant survives outside in winter (they sprint home)
 const MAX_WILD = 11;
