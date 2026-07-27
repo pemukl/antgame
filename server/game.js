@@ -54,8 +54,25 @@ const EGG_FEED_TIME = 8;
 const GARDEN_STAGES = 4, GARDEN_STAGE_TIME = 12;
 const GARDEN_YIELD = 3, GARDEN_SEED_EVERY = 2;
 
+// ---------- weatherworks — Bloom's hands on Burrow's climate ----------
+// The two halves used to be joined only by the seed conveyor. Works let Bloom
+// spend surface labor on structures that bend the NEST's climate: channels
+// drain the melt away from the deep wing, shade keeps the drought off the
+// shallows. Bloom sees the forecast; works are how Bloom acts on it FOR Burrow.
+const WORK_BUILD_TIME = 6;        // s of an ant patting the earth into shape
+const WORK_MIN_SPACING = 85;
+const WORK_CHANNEL_MAX_DIST = 360;   // channels only drain if they run near the pit
+const WORK_DRAIN = 0.55;          // rows the damp is held back per healthy channel
+const WORK_SHADE = 1.4;           // how much a healthy shade eases the drought bake
+const WORK_WEAR = 0.30;           // condition lost each year to silt and sun
+const WORK_RAIN_SILT = 0.020;     // extra channel wear per second of rain
+const WORK_CAP_BASE = 2;          // works you may keep standing at milestone 0
+const WORK_EFFECT_CAP = 3;        // beyond this many of a kind, diminishing calm
+
 // the trail tree — segments are the scarce currency (Mini Metro lines)
-const SEG_BASE = 8, SEG_PER_MILESTONE = 2;
+// (+3/milestone: playtesting v8 found Bloom pinned at 0 free segments with rich
+// far sources it could see but never reach — blocked, not merely idle)
+const SEG_BASE = 8, SEG_PER_MILESTONE = 3;
 const SEG_PX = 150;               // 1 segment per 150 px of edge
 const EDGE_MAX_LEN = 600;         // forces trunks to hop through nodes
 const ERASE_REFUND_DELAY = 5;     // s before an erased edge's segments return
@@ -89,16 +106,29 @@ const SEASONS = [
 // so the nest needs a summer wing (shallow) and a winter wing (deep) and
 // everything breathes up and down the shaft once a year.
 function frostPeak(g) { return Math.min(9, 7.5 + 0.25 * (g.year - 1)); }
+// Bloom's works, summed by condition — a half-silted channel drains half as
+// well. Capped so a hedge of them can't erase the season entirely.
+function workPower(g, kind) {
+  let p = 0;
+  for (const w of g.works) if (w.kind === kind && w.built) p += w.cond;
+  return Math.min(WORK_EFFECT_CAP, p);
+}
+function drainPower(g) { return workPower(g, 'channel'); }
+function shadePower(g) { return workPower(g, 'shade'); }
 function frostRow(g) {
   let f = 2;
   if (season(g).name === 'Winter') f = 2 + (frostPeak(g) - 2) * (g.seasonT / season(g).len);
-  if (g.drought) f = Math.max(f, 4);   // summer droughts bake the shallows
+  // summer droughts bake the shallows — unless Bloom has raised shade above
+  if (g.drought) f = Math.max(f, 4 - WORK_SHADE * shadePower(g));
   return f;
 }
 function dampRow(g) {
   let d = 14;
   if (season(g).name === 'Spring') d = 14 - (14 - 7.5) * Math.sin(Math.PI * g.seasonT / season(g).len);
-  return d - g.dampSurge;              // autumn rain pushes the damp up ~2 rows
+  d -= g.dampSurge;                    // autumn rain pushes the damp up ~2 rows
+  // channels carry the melt away — they hold the damp DOWN, but never past the
+  // permanent groundwater at row 14: Bloom eases Burrow's spring, never cancels it
+  return Math.min(14, d + WORK_DRAIN * drainPower(g));
 }
 function inComfort(g, r) { return r >= frostRow(g) && r < dampRow(g); }
 // how bad is this row right now? 0 = comfy, else rows beyond the line.
@@ -121,13 +151,14 @@ function queenBandStress(g) {
   return 0;
 }
 
-let TOAST_SEQ = 1, SOURCE_SEQ = 1, EDGE_SEQ = 1, EGG_SEQ = 1, CARD_SEQ = 1;
+let TOAST_SEQ = 1, SOURCE_SEQ = 1, EDGE_SEQ = 1, EGG_SEQ = 1, CARD_SEQ = 1, WORK_SEQ = 1;
 
 // ---------- construction ----------
 function createGame() {
   const g = {
     year: 1, seasonIdx: 0, seasonT: 0,
     grid: [], ants: [], sources: [], edges: [], eggs: [], digs: [], toasts: [],
+    works: [],                        // Bloom's channels & shades (see WORK_* above)
     parent: { 0: null },              // trail tree: nodeId -> parent nodeId
     refunds: [],                      // segments on their way back after an erase
     dock: { sugar: 0, protein: 0 },
@@ -247,6 +278,9 @@ function gardenCount(g) {
 }
 function gardenCap(g) { return 1 + g.milestone; }
 function segCap(g) { return SEG_BASE + SEG_PER_MILESTONE * g.milestone; }
+// works you may keep standing: 2 to start, one more every second milestone —
+// growth hands Bloom another way to shape the weather, not just a bigger number
+function worksCap(g) { return WORK_CAP_BASE + Math.floor(g.milestone / 2); }
 function segUsed(g) {
   let n = 0;
   for (const e of g.edges) n += e.cost;
@@ -410,8 +444,10 @@ function updateSources(g, dt) {
       if (src.sproutT <= 0) src.amt = 2;   // the sprout opens with a little nectar
       continue;
     }
-    // planted flowers regrow through the warm seasons, sleep through the cold
-    if (src.planted && !src.dead && (sn === 'Spring' || sn === 'Summer') && !g.drought) {
+    // planted flowers regrow through the warm seasons, sleep through the cold —
+    // and keep going through a drought if Bloom has shaded the meadow
+    if (src.planted && !src.dead && (sn === 'Spring' || sn === 'Summer')
+        && (!g.drought || shadePower(g) > 0)) {
       src.regrowAcc += dt / FLOWER_REGROW;
       while (src.regrowAcc >= 1 && src.amt < FLOWER_CAP) { src.regrowAcc -= 1; src.amt++; }
     }
@@ -423,6 +459,26 @@ function updateSources(g, dt) {
         if (src.fadeT > 10) g.sources.splice(g.sources.indexOf(src), 1);
       } else src.fadeT = 0;
     }
+  }
+}
+
+// works: finish what's being built, then let weather wear them down. Nothing
+// ever collapses — a neglected work just stops helping until someone re-packs
+// it, which is Bloom's quiet job on a calm afternoon.
+function updateWorks(g, dt) {
+  for (const w of g.works) {
+    if (!w.built) {
+      w.buildT -= dt;
+      if (w.buildT <= 0) {
+        w.built = true;
+        toast(g, w.kind === 'channel'
+          ? '💧 A drainage channel is open — the melt will run off away from the nest.'
+          : '🌿 Shade is up — the meadow and the shallow chambers keep their cool.', false, 'all');
+      }
+      continue;
+    }
+    // rain silts the channels it fills; sun bleaches the shade a little slower
+    if (w.kind === 'channel' && g.raining) w.cond = Math.max(0, w.cond - WORK_RAIN_SILT * dt);
   }
 }
 
@@ -441,6 +497,17 @@ function applySeasonStart(g) {
     g.year++;
     g.stats.antsByYear.push(g.ants.length);
     g.yearStats = { antsStart: g.ants.length, harvests: 0, planted: 0 };
+    // a year of silt and sun wears the works down — Bloom re-packs them
+    for (const w of g.works) {
+      if (!w.built) continue;
+      const was = w.cond;
+      w.cond = Math.max(0, w.cond - WORK_WEAR);
+      if (was > 0.35 && w.cond <= 0.35) {
+        toast(g, w.kind === 'channel'
+          ? '💧 A channel is silting up — tap it to dig it clear again.'
+          : '🌿 The shade is thinning — tap it to patch it up.', true, 'bloom');
+      }
+    }
     g.prepared = g.warnMelt;
     g.warnMelt = false;
     // flowers age at the turn of the year; old ones wilt into husks.
@@ -525,6 +592,7 @@ function tick(g, dt) {
 
   updateWeather(g, dt);
   updateSources(g, dt);
+  updateWorks(g, dt);
 
   // segments find their way back after erases
   for (const r of [...g.refunds]) {
@@ -1158,6 +1226,46 @@ function command(g, role, cmd) {
       // winter planting tucks the seed under the snow: a node you can wire
       // trails to RIGHT NOW — plan next spring's whole tree while it sleeps
       plantFlower(g, x, y, season(g).name === 'Winter');
+    } else if (cmd.type === 'work') {
+      const kind = cmd.kind === 'channel' ? 'channel' : 'shade';
+      const x = +cmd.x, y = +cmd.y;
+      if (!isFinite(x) || !isFinite(y) || x < 40 || x > WORLD.w - 60 || y < 45 || y > WORLD.h - 45) return;
+      if (g.works.length >= worksCap(g)) {
+        toast(g, `That's all the works you can keep up (${worksCap(g)}) — grow the colony, or tap ✕ Erase on one.`, true, 'bloom');
+        return;
+      }
+      if (kind === 'channel' && Math.hypot(x - DOCK_POINT.x, y - DOCK_POINT.y) > WORK_CHANNEL_MAX_DIST) {
+        toast(g, 'A channel only drains what it can reach — dig it closer to the pit.', true, 'bloom');
+        return;
+      }
+      if (g.works.some(w => Math.hypot(w.x - x, w.y - y) < WORK_MIN_SPACING)) {
+        toast(g, 'Too close to another work — give it room to do its job.', true, 'bloom');
+        return;
+      }
+      // a work costs a seed, same as a flower: the real question every seed asks
+      // is "food this year, or a calmer nest below?" Burrow's gardens fund both.
+      if (g.ledge <= 0) {
+        toast(g, 'A work needs a 🌰 from the ledge — same seeds your flowers want.', true, 'bloom');
+        return;
+      }
+      g.ledge--;
+      g.works.push({
+        id: WORK_SEQ++, x, y, kind, cond: 1, built: false, buildT: WORK_BUILD_TIME,
+      });
+      const ant = g.ants.find(a => a.side === 'out' && a.state === 'idleOut');
+      if (ant) { ant.state = 'plantGo'; ant.px = x; ant.py = y; }
+    } else if (cmd.type === 'fixWork') {
+      const w = g.works.find(v => v.id === (cmd.id | 0));
+      if (!w) return;
+      if (!w.built) return;
+      if (w.cond >= 0.995) { toast(g, 'That one is in good repair already.', true, 'bloom'); return; }
+      w.cond = 1;
+      const ant = g.ants.find(a => a.side === 'out' && a.state === 'idleOut');
+      if (ant) { ant.state = 'plantGo'; ant.px = w.x; ant.py = w.y; }
+      toast(g, w.kind === 'channel' ? '💧 The channel runs clear again.' : '🌿 The shade is patched.', false, 'bloom');
+    } else if (cmd.type === 'unwork') {
+      const i = g.works.findIndex(v => v.id === (cmd.id | 0));
+      if (i >= 0) g.works.splice(i, 1);
     } else if (cmd.type === 'recall') {
       g.recall = !g.recall;
     } else if (cmd.type === 'warn') {
@@ -1309,6 +1417,15 @@ function publicState(g) {
     prepared: g.prepared,
     frostRow: Math.round(frostRow(g) * 10) / 10,
     dampRow: Math.round(dampRow(g) * 10) / 10,
+    // both players see the works: Bloom builds them, Burrow feels them
+    works: g.works.map(w => ({
+      id: w.id, x: Math.round(w.x), y: Math.round(w.y), kind: w.kind,
+      cond: Math.round(w.cond * 100) / 100,
+      built: w.built ? 1 : 0, buildT: w.built ? 0 : Math.ceil(w.buildT),
+    })),
+    worksCap: worksCap(g), workChannelDist: WORK_CHANNEL_MAX_DIST,
+    drain: Math.round(drainPower(g) * 100) / 100,
+    shade: Math.round(shadePower(g) * 100) / 100,
     ants: g.ants.map(a => ({
       s: a.side === 'out' ? 1 : 0,
       x: Math.round(a.x * 100) / 100, y: Math.round(a.y * 100) / 100,

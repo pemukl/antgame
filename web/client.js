@@ -94,17 +94,21 @@ $('recallBtn').onclick = () => cmd({ type: 'recall' });
 $('warnBtn').onclick = () => { cmd({ type: 'warn' }); snd.gate(); };
 $('broodBtn').onclick = () => cmd({ type: 'brood' });
 
-// Bloom's two modes on top of normal connect: erase and plant
-let eraseMode = false, plantMode = false;
-function setModes(e, p) {
-  eraseMode = e; plantMode = p;
+// Bloom's modes on top of normal connect: erase, plant, and the two weatherworks
+let eraseMode = false, plantMode = false, workMode = null;   // workMode: null|'channel'|'shade'
+function setModes(e, p, w) {
+  eraseMode = e; plantMode = p; workMode = w || null;
   selNode = null; pending = null;
   $('eraseBtn').classList.toggle('on', eraseMode);
-  $('eraseBtn').textContent = eraseMode ? '✕ Erasing — tap a trail' : '✕ Erase';
+  $('eraseBtn').textContent = eraseMode ? '✕ Erasing — tap a trail or a work' : '✕ Erase';
   $('plantBtn').classList.toggle('on', plantMode);
+  $('channelBtn').classList.toggle('on', workMode === 'channel');
+  $('shadeBtn').classList.toggle('on', workMode === 'shade');
 }
-$('eraseBtn').onclick = () => setModes(!eraseMode, false);
-$('plantBtn').onclick = () => setModes(false, !plantMode);
+$('eraseBtn').onclick = () => setModes(!eraseMode, false, null);
+$('plantBtn').onclick = () => setModes(false, !plantMode, null);
+$('channelBtn').onclick = () => setModes(false, false, workMode === 'channel' ? null : 'channel');
+$('shadeBtn').onclick = () => setModes(false, false, workMode === 'shade' ? null : 'shade');
 
 for (const b of document.querySelectorAll('.tool')) {
   b.onclick = () => {
@@ -195,7 +199,20 @@ function onState() {
     $('segInfo').innerHTML = `〰 <b>${free}</b> free of ${s.seg.cap}`;
     $('plantBtn').textContent = `🌰 Plant (${s.seeds.ledge})` + (seasonName === 'Winter' ? ' — under the snow' : '');
     $('plantBtn').disabled = s.seeds.ledge <= 0;
-    if (s.seeds.ledge <= 0 && plantMode) setModes(false, false);
+    if (s.seeds.ledge <= 0 && plantMode) setModes(false, false, null);
+    // weatherworks: what's standing, and what it's currently buying Burrow
+    const works = s.works || [];
+    const worn = works.filter(w => w.built && w.cond < 0.5).length;
+    $('worksInfo').innerHTML = `🛠 <b>${works.length}</b>/${s.worksCap}` +
+      (s.drain > 0 ? ` · 💧<b>${s.drain.toFixed(1)}</b>` : '') +
+      (s.shade > 0 ? ` · 🌿<b>${s.shade.toFixed(1)}</b>` : '') +
+      (worn ? ` · <b style="color:#a05030">${worn} worn</b>` : '');
+    const noRoom = works.length >= s.worksCap || s.seeds.ledge <= 0;
+    $('channelBtn').textContent = `💧 Channel (${s.seeds.ledge}🌰)`;
+    $('shadeBtn').textContent = `🌿 Shade (${s.seeds.ledge}🌰)`;
+    $('channelBtn').disabled = noRoom;
+    $('shadeBtn').disabled = noRoom;
+    if (noRoom && workMode) setModes(false, false, null);
     if (lastDockTotal >= 0 && dockT > lastDockTotal && performance.now() - lastDeliverBeep > 150) {
       snd.deliver(); lastDeliverBeep = performance.now();
     }
@@ -466,6 +483,14 @@ function nearestEdge(s, x, y, maxD) {
   }
   return best;
 }
+function nearestWork(s, x, y, maxD) {
+  let best = null, bestD = maxD;
+  for (const w of (s.works || [])) {
+    const d = Math.hypot(w.x - x, w.y - y);
+    if (d < bestD) { bestD = d; best = w; }
+  }
+  return best;
+}
 
 let pending = null;   // { from: nodeId, x, y (cursor, world coords), moved }
 let selNode = null;   // tap-tap flow: first selected node
@@ -475,6 +500,15 @@ canvas.addEventListener('pointerdown', (ev) => {
   ev.preventDefault();
   const { x, y } = worldXY(ev);
   if (eraseMode) {
+    // a work under the finger comes up first — it's the smaller target
+    const w = nearestWork(curr, x, y, 26);
+    if (w) {
+      cmd({ type: 'unwork', id: w.id });
+      const cq = canvasXY(ev);
+      puff(cq.x, cq.y, '#8a7a60', 8);
+      snd.gate();
+      return;
+    }
     const id = nearestEdge(curr, x, y, 20);
     if (id !== null) {
       cmd({ type: 'erase', id });
@@ -484,6 +518,26 @@ canvas.addEventListener('pointerdown', (ev) => {
       snd.gate();
     }
     return;
+  }
+  if (workMode) {
+    cmd({ type: 'work', kind: workMode, x: Math.round(x), y: Math.round(y) });
+    const cq = canvasXY(ev);
+    puff(cq.x, cq.y, workMode === 'channel' ? '#5aa8c8' : '#4a8b3a', 10);
+    floatText(cq.x, cq.y - 12, workMode === 'channel' ? '💧' : '🌿');
+    snd.draw();
+    return;
+  }
+  // tapping a worn work re-packs it — Bloom's quiet upkeep round
+  {
+    const w = nearestWork(curr, x, y, 24);
+    if (w && w.built && w.cond < 0.995) {
+      cmd({ type: 'fixWork', id: w.id });
+      const cq = canvasXY(ev);
+      puff(cq.x, cq.y, '#f3d34a', 10);
+      floatText(cq.x, cq.y - 12, 'mended', '#f3d34a');
+      snd.harvest();
+      return;
+    }
   }
   if (plantMode) {
     cmd({ type: 'plant', x: Math.round(x), y: Math.round(y) });
@@ -564,6 +618,50 @@ function drawArc(ax, ay, bx, by) {
   ctx.quadraticCurveTo(mx - dy / L * off, my + dx / L * off, b.x, b.y);
 }
 
+// weatherworks on the meadow: a channel is a little run of water, shade is a
+// leaf canopy. Both fade as they wear, so "needs re-packing" reads at a glance.
+function drawWorks(s) {
+  for (const w of (s.works || [])) {
+    const q = P(w.x, w.y);
+    const worn = w.built ? w.cond : 1;
+    ctx.save();
+    ctx.globalAlpha = w.built ? (0.35 + 0.65 * worn) : 0.45;
+    if (w.kind === 'channel') {
+      ctx.strokeStyle = '#5aa8c8'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let i = 0; i <= 16; i++) {
+        const t = i / 16, px = q.x - 22 + 44 * t;
+        const py = q.y + Math.sin(t * 6.5 + performance.now() / 600) * 5;
+        i ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(40,80,100,0.5)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.ellipse(q.x, q.y, 26, 11, 0, 0, 7); ctx.stroke();
+    } else {
+      ctx.fillStyle = '#4a8b3a';
+      for (const [ox, oy, rr] of [[-11, -3, 13], [11, -3, 13], [0, 5, 14]]) {
+        ctx.beginPath(); ctx.ellipse(q.x + ox, q.y + oy, rr, rr * 0.62, 0, 0, 7); ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(30,60,25,0.30)';
+      ctx.beginPath(); ctx.ellipse(q.x, q.y + 13, 24, 7, 0, 0, 7); ctx.fill();
+    }
+    ctx.restore();
+    if (!w.built) {
+      ctx.fillStyle = '#fff7e6'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+      ctx.strokeStyle = 'rgba(40,30,20,0.7)'; ctx.lineWidth = 3;
+      ctx.strokeText(`building ${w.buildT}s`, q.x, q.y - 22);
+      ctx.fillText(`building ${w.buildT}s`, q.x, q.y - 22);
+    } else if (w.cond < 0.5) {
+      // the nudge: worn works ask to be tapped
+      ctx.fillStyle = w.cond < 0.25 ? '#e07a50' : '#f3d34a';
+      ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
+      ctx.strokeStyle = 'rgba(40,30,20,0.7)'; ctx.lineWidth = 3;
+      const tag = w.kind === 'channel' ? 'silting — tap' : 'thinning — tap';
+      ctx.strokeText(tag, q.x, q.y - 22); ctx.fillText(tag, q.x, q.y - 22);
+    }
+  }
+}
+
 function drawBloom(s) {
   const seasonName = s.seasons[s.seasonIdx].name;
   ctx.fillStyle = '#a4c47e';
@@ -586,6 +684,16 @@ function drawBloom(s) {
     ctx.beginPath(); ctx.arc(dq.x, dq.y, s.plantMinDock, 0, 7); ctx.stroke();
     ctx.setLineDash([]);
   }
+  // siting a channel: show how far its drainage can reach back to the pit
+  if (workMode === 'channel' && s.workChannelDist) {
+    const dq = P(DOCKP.x, DOCKP.y), rr = P(DOCKP.x + s.workChannelDist, DOCKP.y).x - dq.x;
+    ctx.fillStyle = 'rgba(90,168,200,0.12)';
+    ctx.beginPath(); ctx.arc(dq.x, dq.y, Math.abs(rr), 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(90,168,200,0.6)'; ctx.setLineDash([7, 7]);
+    ctx.beginPath(); ctx.arc(dq.x, dq.y, Math.abs(rr), 0, 7); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  drawWorks(s);
 
   // edges — permanent, thickened by traffic, muddied by rain, gray as orphans
   for (const e of s.edges) {
@@ -933,9 +1041,21 @@ function drawBurrow(s) {
   ctx.setLineDash([]);
   ctx.fillStyle = 'rgba(235,244,252,0.95)';
   ctx.fillText(seasonName === 'Winter' ? '❄ FROST — it creeps down all winter'
-    : (s.drought ? '☀ DRY — the drought bakes the shallows' : '❄ frost line'), ox + gw - 4, fy - 3);
+    : (s.drought ? (s.shade > 0 ? '☀ DRY — 🌸 Bloom\'s shade is holding it off' : '☀ DRY — the drought bakes the shallows')
+                 : '❄ frost line'), ox + gw - 4, fy - 3);
   ctx.fillStyle = 'rgba(180,215,240,0.95)';
   ctx.fillText(seasonName === 'Spring' ? '💧 DAMP — it rises with the melt' : '💧 damp line', ox + gw - 4, dy - 3);
+  // Bloom's channels, made visible where Burrow feels them: a ghost line at the
+  // depth the damp WOULD have reached, so the help is legible, not invisible
+  if (s.drain > 0) {
+    const ghost = dy - s.drain * 0.55 * cell;
+    ctx.strokeStyle = 'rgba(120,180,225,0.35)'; ctx.setLineDash([3, 6]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(ox, ghost); ctx.lineTo(ox + gw, ghost); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(150,200,235,0.85)'; ctx.textAlign = 'left';
+    ctx.fillText('💧 held back by 🌸 Bloom\'s channels', ox + 4, ghost - 3);
+    ctx.textAlign = 'right';
+  }
 
   // dig / fill orders
   ctx.lineWidth = 1.5;

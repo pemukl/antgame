@@ -744,16 +744,45 @@ stem* — a continuous, tactile Bloom verb (the idle-killer) and a fragile thing
 to shepherd (gentle stakes). Slice 1: a single herd, no winter-storage rule.
 Later slices add the caste ladder (bigs → repletes) as further milestone verbs.
 
-### ③ Give Bloom weather work that **protects Burrow** — the coop heart — *next*
-Bloom and Burrow currently run parallel loops joined only by the seed conveyor.
-Wire Bloom's two unbuilt DESIGN structures to Burrow's climate so the players
-share one board: a **drainage channel** Bloom digs in autumn **lowers the damp
-line** creeping toward Burrow's deep winter wing; **shade** Bloom raises in
-summer **preserves nectar through drought** and eases the bake on shallow
-gardens. Now Bloom's spare-segment actions directly relieve *Burrow's* pinch —
-"I've got the damp, you hold the frost." This is the single biggest lever for
-the **cooperative** pillar and also soaks up Bloom's idle third. Bigger surface
-(sim + client render + input), so it lands after ②.
+### ③ Give Bloom weather work that **protects Burrow** — the coop heart — **DONE (v9)**
+Bloom and Burrow ran parallel loops joined only by the seed conveyor. **Weather-
+works** now put Bloom's hands on the nest's climate, so both players share one
+board:
+
+- 💧 **Channel** — must be dug within 360 px of the pit ("it only drains what it
+  can reach"). Each healthy channel holds the damp line **down** by 0.55 rows,
+  clamped at the permanent groundwater (row 14): Bloom *eases* Burrow's melt,
+  never cancels it. Measured: spring damp peak 7.50 → 8.05 with one channel.
+- 🌿 **Shade** — eases the drought bake by 1.4 rows (measured: drought frost
+  floor 4.00 → 2.60 with one shade) *and* lets planted flowers keep regrowing
+  through a drought, which used to stop them dead.
+- **Cost: a 🌰 seed** — the same seed a flower wants. That's the decision every
+  seed now asks: *food this year, or a calmer nest below?* Burrow's gardens fund
+  both, so Burrow can deliberately push seeds up to buy shelter.
+- **Cap** `2 + floor(milestone/2)` — growth hands Bloom another way to shape the
+  weather, which is the ② idea (milestones grant verbs, not just numbers) in
+  miniature.
+- **Upkeep**: works lose 0.30 condition a year (channels silt faster in rain);
+  a worn one labels itself `silting — tap` / `thinning — tap` and one tap
+  re-packs it. Nothing ever collapses — neglect just stops the help.
+- **Legibility for Burrow** (the point): Burrow sees a ghost line at the depth
+  the damp *would* have reached, labelled "💧 held back by 🌸 Bloom's channels",
+  and the drought label becomes "🌸 Bloom's shade is holding it off".
+
+Measured over 30-run batches, works are a real but non-dominant good: with them
+30/30 survive, 60.1 ants, ⭐385, danger **0.6s**; the same bot with works
+disabled gets 57.9 ants, ⭐374, danger **1.3s**. So the cooperative act halves
+the queen's danger time and pays ~2 ants — while costing flowers (25.2 vs 25.9
+planted). Worth doing, not a no-brainer.
+
+Also this pass: `SEG_PER_MILESTONE 2 → 3`. The live playtest showed Bloom pinned
+at **0 free segments** with rich far sources visible but unreachable — *blocked*,
+not merely idle. Bloom's cmds/min rose 9.0 → ~10, growth 53 → 60 avg ants.
+
+### ④ Still open — the aphid dairy (②) and the flow/score tweaks
+② (milestone verbs: aphid herds you walk to fresh stems) is still the best next
+lever for Bloom's remaining idle time, now that works have proven the
+"milestones grant verbs" shape. The score/flow tweaks below also remain open.
 
 Supporting tweaks noted for a later pass: score rewards **throughput** (deliveries,
 hatches, comfortable seasons) rather than `floor(storeTotal/5)` which pays you to
