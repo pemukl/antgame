@@ -31,12 +31,16 @@ if (location.protocol === 'https:' && location.hostname === 'shnei.de') {
   <span id="forecast">☀️</span>
   <span class="meter" id="segInfo" title="trail segments — each edge costs some; erase to get them back; milestones grant more"></span>
   <button id="plantBtn" title="plant a seed from the ledge — a renewable flower AND a junction for your trails">🌰 Plant</button>
+  <span class="meter" id="worksInfo" title="weatherworks — channels drain the melt away from Burrow's deep wing, shade keeps the drought off the shallows. They silt up over the years: tap one to re-pack it."></span>
+  <button id="channelBtn" title="dig a drainage channel near the pit — it holds the damp line DOWN, protecting Burrow's deep winter wing through the melt">💧 Channel</button>
+  <button id="shadeBtn" title="raise shade over the meadow — flowers keep growing through a drought and Burrow's shallow chambers stop baking">🌿 Shade</button>
   <button id="warnBtn" class="hidden" title="relay the forecast to Burrow — a warned colony works faster all season">📢 Warn</button>
   <button id="recallBtn">Recall foragers</button>
   <button id="eraseBtn">✕ Erase</button>
   <span class="hint"><b>Tap a node, then another node</b> (or drag between them) to lay a trail —
     every trail leads home to the pit. Ants carry one 🍯 and one 🥩 at once, harvesting every
-    node they pass. Trails are forever; erase to reclaim segments.</span>
+    node they pass. Trails are forever; erase to reclaim segments.
+    <b>You alone see the weather</b> — dig 💧 channels and raise 🌿 shade to shield the nest below.</span>
 </div>
 
 <div id="burrowBar" class="rolebar hidden">
@@ -71,7 +75,8 @@ if (location.protocol === 'https:' && location.hostname === 'shnei.de') {
         <p>Grow a living trail network from the pit to the food — a tree you
            refine, never redraw. Plant seeds into flowers that feed the colony
            forever and anchor your trunks. You alone see the weather coming —
-           call it out and the whole colony works faster.</p>
+           call it out, and dig 💧 channels and raise 🌿 shade to shelter the
+           nest below from the melt and the drought.</p>
         <button id="joinBloom">Play Bloom</button>
         <p class="taken hidden" id="bloomTaken">taken</p>
       </div>

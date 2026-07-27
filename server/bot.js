@@ -57,6 +57,16 @@ function newBotState() {
   return { actT: 0, warnedWinter: 0, warnedMelt: 0, planted: 0 };
 }
 
+// weatherworks the bot keeps up for its partner: a channel by the pit to hold
+// the spring damp off Burrow's deep wing, then shade out in the meadow so the
+// summer drought stops baking the shallow chambers.
+const WORK_SITES = [
+  { kind: 'channel', x: 760, y: 250 },
+  { kind: 'shade', x: 620, y: 430 },
+  { kind: 'channel', x: 745, y: 400 },
+  { kind: 'shade', x: 430, y: 210 },
+];
+
 function isHuskLike(s) {
   if (s.sproutT > 0) return false;
   return s.planted ? s.dead : s.amt <= 0;
@@ -123,6 +133,23 @@ function act(g, role, st, dt) {
         command(g, 'bloom', { type: 'erase', id: touching[0].id });
       }
     }
+    // keep the weatherworks up: re-pack the worn ones first (cheap, instant),
+    // then raise whatever the cap still allows
+    const worn = g.works.find(w => w.built && w.cond < 0.5);
+    if (worn) {
+      command(g, 'bloom', { type: 'fixWork', id: worn.id });
+    } else {
+      // seeds fund both flowers and works. Year 1 belongs to the meadow — a
+      // colony with no flowers has nothing to shelter; once the seeds are
+      // flowing, keep one spare for planting and put the surplus into shelter.
+      const cap = 2 + Math.floor(g.milestone / 2);
+      if (g.year >= 2 && g.ledge > 1 && g.works.length < Math.min(cap, 3)) {
+        const site = WORK_SITES.find(st =>
+          !g.works.some(w => Math.hypot(w.x - st.x, w.y - st.y) < 90));
+        if (site) command(g, 'bloom', { type: 'work', kind: site.kind, x: site.x, y: site.y });
+      }
+    }
+
     // plant seeds partway toward the food — a hub the tree can trunk through
     if (g.ledge > 0) {
       const alive = g.sources.filter(s => s.amt > 0 && !s.planted);

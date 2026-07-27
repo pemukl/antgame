@@ -54,7 +54,8 @@ function run(verbose) {
           `🍯${String(t.sugar).padStart(2)} 🥩${String(t.protein).padStart(2)}/${stockCaps(g)} ` +
           `dock=${g.dock.sugar}+${g.dock.protein} 🌰${g.seedStore}+${g.ledge} ` +
           `gardens=${gi.n}(${gi.growing}▲${gi.ripe}✓) flowers=${flowers} ` +
-          `edges=${g.edges.length} qHP=${Math.round(g.queenHP)} q@(${g.queenCell.c},${g.queenCell.r}) ⭐${score(g)}`);
+          `edges=${g.edges.length} works=${g.works.filter(w => w.built).length} ` +
+          `qHP=${Math.round(g.queenHP)} q@(${g.queenCell.c},${g.queenCell.r}) ⭐${score(g)}`);
       }
     }
     if (MODE !== 'lazybloom') bot.act(g, 'bloom', sb, DT);
