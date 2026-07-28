@@ -9,7 +9,7 @@
 
 'use strict';
 
-const { command, storeTotals, stockCaps, GRID } = require('./game');
+const { command, storeTotals, stockCaps, GRID, cellT, tempFit, dampRow, BROOD_T, GARDEN_T } = require('./game');
 
 const DOCK = { x: 975, y: 310 };
 
@@ -17,41 +17,41 @@ const DOCK = { x: 975, y: 310 };
 // Summer wing sits at rows 4–5 (below the drought line at 4, above the
 // spring damp peak at 7.5). Winter wing sits at rows 9–11 (below the frost
 // peak, above the permanent groundwater at 14).
+// Since v10 the nest makes its own warmth, so the old two-wing sprawl (a summer
+// wing up top, a deep winter bunker at row 10) is exactly the wrong shape: a
+// long shaft bleeds heat and the deep rooms sit in the damp. The good nest is
+// now COMPACT and clustered around the queen, with fungus beds — which
+// smoulder — packed right against the nursery so the brood rides their heat.
 const BUILD_PLAN = [
-  { c: 5, r: 4, kind: 'garden' },       // first garden, right by the quarters
-  { c: 3, r: 4, kind: 'stockpile' },    // more pantry near the action
-  { c: 4, r: 4, kind: null },           // the shaft begins
+  { c: 5, r: 4, kind: 'garden' },       // first bed, tucked under the quarters
+  { c: 3, r: 4, kind: 'stockpile' },
+  { c: 2, r: 3, kind: 'nursery' },      // second nursery, still in the warm core
+  { c: 6, r: 3, kind: 'garden' },       // beds flanking the brood are heaters
+  { c: 2, r: 2, kind: 'stockpile' },
+  { c: 6, r: 2, kind: 'stockpile' },
+  { c: 4, r: 4, kind: null },           // a short, stubby shaft — no long flue
+  { c: 5, r: 5, kind: 'garden' },
+  { c: 3, r: 5, kind: 'garden' },
   { c: 4, r: 5, kind: null },
-  { c: 4, r: 6, kind: null },
-  { c: 4, r: 7, kind: null },
-  { c: 4, r: 8, kind: null },
-  { c: 4, r: 9, kind: null },
-  { c: 4, r: 10, kind: null },          // queen's winter chamber
-  { c: 3, r: 10, kind: 'nursery' },     // winter nursery beside her
-  { c: 5, r: 10, kind: 'stockpile' },   // winter pantry — the hoard lives here
-  { c: 6, r: 4, kind: 'garden' },       // second garden (opens at milestone 1)
-  { c: 5, r: 9, kind: 'garden' },       // winter garden (milestone 2)
-  { c: 3, r: 9, kind: 'stockpile' },
-  { c: 6, r: 9, kind: 'garden' },       // milestone 3
   { c: 2, r: 4, kind: 'stockpile' },
-  // the colony keeps growing (milestones every +8 ants) — keep expanding both
-  // wings: more pantry for the bigger winter hoard, more gardens as slots open
-  { c: 5, r: 5, kind: 'stockpile' },
+  { c: 6, r: 4, kind: 'garden' },
+  { c: 1, r: 3, kind: 'stockpile' },
+  { c: 7, r: 3, kind: 'garden' },
+  { c: 2, r: 5, kind: 'stockpile' },
   { c: 6, r: 5, kind: 'stockpile' },
-  { c: 6, r: 10, kind: 'stockpile' },
-  { c: 7, r: 4, kind: 'garden' },
-  { c: 3, r: 5, kind: 'stockpile' },
-  { c: 7, r: 9, kind: 'garden' },
-  { c: 2, r: 9, kind: 'stockpile' },
-  { c: 7, r: 5, kind: 'stockpile' },
-  { c: 7, r: 10, kind: 'stockpile' },
-  { c: 8, r: 4, kind: 'garden' },
-  { c: 8, r: 9, kind: 'garden' },
-  { c: 8, r: 5, kind: 'stockpile' },
-  { c: 8, r: 10, kind: 'stockpile' },
+  { c: 7, r: 2, kind: 'stockpile' },
+  { c: 1, r: 2, kind: 'stockpile' },
+  { c: 4, r: 6, kind: null },
+  { c: 3, r: 6, kind: 'garden' },
+  { c: 5, r: 6, kind: 'garden' },
+  { c: 7, r: 4, kind: 'stockpile' },
+  { c: 1, r: 4, kind: 'stockpile' },
+  { c: 2, r: 6, kind: 'stockpile' },
+  { c: 6, r: 6, kind: 'stockpile' },
+  { c: 8, r: 3, kind: 'garden' },
+  { c: 8, r: 2, kind: 'stockpile' },
+  { c: 7, r: 5, kind: 'garden' },
 ];
-const QUEEN_WINTER = { c: 4, r: 10 };
-const QUEEN_SUMMER = { c: 4, r: 2 };
 
 function newBotState() {
   return { actT: 0, warnedWinter: 0, warnedMelt: 0, planted: 0 };
@@ -203,6 +203,16 @@ function act(g, role, st, dt) {
     if (step.kind === 'stockpile' && !cell.kind
         && stockCaps(g) >= 24 + g.ants.length * 2) continue;
     if (!cell.dug) {
+      // only order a dig we can actually reach — skipped steps (a stockpile the
+      // pantry didn't need yet) can leave a later cell with no dug neighbour,
+      // and re-asking every second would just spam the queue forever
+      let reachable = false;
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nc = step.c + dc, nr = step.r + dr;
+        if (nc < 0 || nr < 0 || nc >= GRID.cols || nr >= GRID.rows) continue;
+        if (g.grid[nr][nc].dug) { reachable = true; break; }
+      }
+      if (!reachable) continue;   // come back to it once the nest reaches there
       if (g.digs.length === 0) command(g, 'burrow', { type: 'dig', c: step.c, r: step.r });
       break;   // wait for the diggers before planning further
     }
@@ -221,19 +231,54 @@ function act(g, role, st, dt) {
     if (cell.kind !== 'garden') continue;
     if (cell.gs >= 4 && !proteinGlut) command(g, 'burrow', { type: 'harvest', c, r });
     else if (cell.gs === 0 && cell.gp === 0 && !proteinGlut
-        && totals.sugar >= 3 && totals.protein >= 2) {
+        && totals.sugar >= 3 && totals.protein >= 2
+        // don't sow into a bed that has gone properly cold — it would only sit
+        // there; a merely cool bed is still worth starting, it just takes longer
+        && tempFit(cellT(g, c, r), GARDEN_T) > 0.05) {
       command(g, 'burrow', { type: 'seedGarden', c, r });
     }
   }
 
-  // the queen's year: down ahead of the frost, up at the thaw
-  if (!g.queen.path.length) {
-    const wantWinter = sn === 'Winter' || (sn === 'Autumn' && g.seasonT > 30);
-    if (wantWinter && g.queenCell.r < QUEEN_WINTER.r
-        && g.grid[QUEEN_WINTER.r][QUEEN_WINTER.c].dug) {
-      command(g, 'burrow', { type: 'moveQueen', c: QUEEN_WINTER.c, r: QUEEN_WINTER.r });
-    } else if ((sn === 'Spring' || sn === 'Summer') && g.queenCell.r > 4) {
-      command(g, 'burrow', { type: 'moveQueen', c: QUEEN_SUMMER.c, r: QUEEN_SUMMER.r });
+  // The queen follows the warmth. She sits beside a nursery so she can lay, and
+  // among the rooms that qualify she takes the snuggest one that is out of the
+  // damp — which is a different chamber in different years, because warmth is
+  // made by whoever happens to be home.
+  st.queenSettle = (st.queenSettle || 0) - dt;
+  if (!g.queen.path.length && st.queenSettle <= 0) {
+    const wet = dampRow(g);
+    let best = null, bestScore = -Infinity;
+    for (let r = 0; r < GRID.rows; r++) {
+      for (let c = 0; c < GRID.cols; c++) {
+        const cell = g.grid[r][c];
+        if (!cell.dug || cell.kind === 'garden' || cell.kind === 'stockpile') continue;
+        if (r >= wet) continue;
+        // must be able to lay from here
+        let nursery = false;
+        for (let dr = -1; dr <= 1 && !nursery; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            const nr = r + dr, nc = c + dc;
+            if (nr < 0 || nc < 0 || nr >= GRID.rows || nc >= GRID.cols) continue;
+            const n = g.grid[nr][nc];
+            if (n.dug && n.kind === 'nursery') { nursery = true; break; }
+          }
+        }
+        if (!nursery) continue;
+        // prefer a chamber whose brood would thrive; the queen's own warmth
+        // travels with her, so judge the room on what it already has
+        const s = tempFit(cellT(g, c, r), BROOD_T) - 0.02 * Math.abs(r - g.queenCell.r);
+        if (s > bestScore) { bestScore = s; best = { c, r }; }
+      }
+    }
+    if (best && (best.c !== g.queenCell.c || best.r !== g.queenCell.r)) {
+      const hereFit = tempFit(cellT(g, g.queenCell.c, g.queenCell.r), BROOD_T);
+      const wetNow = g.queenCell.r >= wet;
+      // She is not a thermometer chasing a needle: carrying the queen costs
+      // laying time, so only uproot her when her own room has actually gone
+      // poor AND somewhere clearly better exists — or the damp is at her feet.
+      if (wetNow || (hereFit < 0.4 && bestScore > hereFit + 0.3)) {
+        command(g, 'burrow', { type: 'moveQueen', c: best.c, r: best.r });
+        st.queenSettle = 25;   // let her sit and lay a while before reconsidering
+      }
     }
   }
 
