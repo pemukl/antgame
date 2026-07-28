@@ -858,10 +858,70 @@ rewards genuine spatial thought.
   growth forces expansion which cools the nest. If that proves too gentle, the
   lever is a stronger surface drain or a per-ant heat falloff with colony size.
 
-### ④ Still open — the aphid dairy (②) and the flow/score tweaks
-② (milestone verbs: aphid herds you walk to fresh stems) is still the best next
-lever for Bloom's remaining idle time, now that works have proven the
-"milestones grant verbs" shape. The score/flow tweaks below also remain open.
+### ② The aphid dairy — **DONE (v11)**
+Shipped: see §10 below.
+
+### ④ Still open — the flow/score tweaks
+Score still rewards hoarding (`floor(storeTotal/5)`) rather than throughput, and
+the dock JAM is still just a red word rather than a shared flow meter both
+players play into. Both remain open.
+
+---
+
+## 10. v11 — "the dairy": aphids give Bloom something to keep doing (2026-07)
+
+The third lever from §8. A milestone now grants a **verb**, not a number.
+
+### The loop
+- **Settle** (`herd`): from milestone 2 (18 ants), Bloom drops a herd of 2 aphids
+  on any living flower. Cap `1 + floor((milestone-2)/3)`, so growth hands you
+  more dairies over time.
+- **Milk**: a settled herd adds `HERD_YIELD 0.24 /s per aphid` of nectar to that
+  flower and can push it past its natural cap — measured, a herded flower
+  yielded **26 nectar in 90s against 12 unherded**, better than double. The herd
+  fattens toward `HERD_MAX 6` while the stem is fresh.
+- **Wear**: crucially, honeydew only accrues *as the nectar is actually taken*,
+  so a stem tires in proportion to what you harvest from it. At
+  `STEM_LIFE 9` it is milked dry and production stops.
+- **Walk** — the point of the whole feature: tap the herd to pick it up, tap a
+  flower to walk them there (they amble at 90 px/s, producing nothing en route).
+  A tired stem freshens up on its own in `STEM_RECOVER 45s`, so the meadow
+  becomes a small rotation you tend rather than a set of static taps.
+- **Fragility**, per DESIGN's "renewable, efficient but fragile": an unshaded
+  drought costs `0.055 aphids/s` — 🌿 shade from v9 is what saves them — and no
+  aphid survives a winter outdoors.
+
+### The cooperative beat (the best part)
+At winter the herds come down the dock as **eggs** and overwinter in the nest.
+How many wake in spring is **entirely Burrow's doing**: survival scales from 25%
+at `4°` to 100% at `20°`, read off the queen's chamber — the v10 warmth field.
+So Burrow keeping a snug nest now visibly protects *Bloom's* livelihood, which
+is the mirror of v9 (where Bloom's channels protected Burrow's). Each half now
+holds something the other cares about.
+
+### Measured (12-run batches, vs v10)
+| | v10 | v11 |
+|---|---|---|
+| survival | 15/15 | **12/12** (every batch) |
+| ants (year 8) | 66 | **~68** |
+| score | ⭐456 | **~⭐477** |
+| garden harvests | 70 | **~82** |
+| queen-danger | 8.7s | **~2.6s** |
+
+Note the tuning history, because it is the honest part: the dairy at its first
+setting (`HERD_YIELD 0.55`, `STEM_LIFE 16`) was a runaway — 78 ants, ⭐501 and
+**danger 0.0s**, i.e. it deleted the seasonal tide v8 built. Nerfing the yield
+alone did not fix it (0.24 still gave 80 ants and 0.3s danger) because *any*
+food source compounds into a bigger, safer colony. The fix was to accept that
+the colony is legitimately richer now and ask more of winter:
+`WINTER_EAT_MULT 2.9 → 3.2`. Tension restored at ~2.6s danger with full survival.
+
+### Honest open question
+Bloom's idle-season count barely moved (10.0 → ~9.5) and cmds/min only 10.0 →
+~11. One herd move per season is a *moment*, not an occupation. If Bloom still
+feels idle in a human playtest, the next lever is either more herds earlier
+(lower the cap curve) or a shorter `STEM_LIFE`, both one-line changes — but be
+careful, since both also raise the power level that had to be tuned back down.
 
 Supporting tweaks noted for a later pass: score rewards **throughput** (deliveries,
 hatches, comfortable seasons) rather than `floor(storeTotal/5)` which pays you to

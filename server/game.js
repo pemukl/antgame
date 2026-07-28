@@ -38,7 +38,7 @@ const STOCK_CAP = 10;             // pieces per stockpile cell, sugar+protein mi
 // winter with a comfortable margin, while a careless one runs the stores low
 // and the queen takes a gentle, recoverable chill — a scare, not a death.
 const ANT_RATION = 82;            // s of colony time one sugar feeds one mouth
-const WINTER_EAT_MULT = 2.9;
+const WINTER_EAT_MULT = 3.2;
 const FAMINE_DEATH = 25;          // s of empty stores between worker deaths (soft)
 const FREEZE_LIMIT = 8;           // s an ant survives outside in winter (they sprint home)
 const MAX_WILD = 11;
@@ -53,6 +53,24 @@ const EGG_FEED_TIME = 8;
 // every 2nd harvest of a garden also yields a 🌰 seed
 const GARDEN_STAGES = 4, GARDEN_STAGE_TIME = 12;
 const GARDEN_YIELD = 3, GARDEN_SEED_EVERY = 2;
+
+// ---------- aphid dairy — Bloom's herd, and the reason to keep walking ----------
+// A milestone hands Bloom a VERB, not a bigger number. A herd of aphids settled
+// on a flower turns it into a honeydew fountain — but aphids drain the stem they
+// milk, so every herd eventually has to be walked to a fresh flower. That walk
+// is the small, tactile, repeating job Bloom was missing. Aphids are tender:
+// a drought withers them unless Bloom has shade up, and they cannot survive a
+// winter outdoors at all — the eggs come down the dock and overwinter in the
+// nest, where they live or die by how warm BURROW keeps the place.
+const HERD_UNLOCK = 2;            // milestone that grants the first herd
+const HERD_MAX = 6;               // aphids in a full herd
+const HERD_GROW = 20;             // s per new aphid, on an untapped stem
+const HERD_YIELD = 0.24;          // extra nectar/s per aphid on the stem
+const STEM_LIFE = 9;              // nectar a stem gives before the aphids tire it
+const STEM_RECOVER = 45;          // s for an abandoned stem to freshen up again
+const HERD_WALK_SPEED = 90;       // px/s — the herd ambles, it does not sprint
+const HERD_DROUGHT_LOSS = 0.055;  // aphids/s lost to an unshaded drought
+const APHID_COLD = 4, APHID_WARM = 20;   // nest °C where overwintering goes 25% → 100%
 
 // ---------- weatherworks — Bloom's hands on Burrow's climate ----------
 // The two halves used to be joined only by the seed conveyor. Works let Bloom
@@ -241,7 +259,7 @@ function queenBandStress(g) {
   return bandStress(g, g.queenCell.r);
 }
 
-let TOAST_SEQ = 1, SOURCE_SEQ = 1, EDGE_SEQ = 1, EGG_SEQ = 1, CARD_SEQ = 1, WORK_SEQ = 1;
+let TOAST_SEQ = 1, SOURCE_SEQ = 1, EDGE_SEQ = 1, EGG_SEQ = 1, CARD_SEQ = 1, WORK_SEQ = 1, HERD_SEQ = 1;
 
 // ---------- construction ----------
 function createGame() {
@@ -249,6 +267,9 @@ function createGame() {
     year: 1, seasonIdx: 0, seasonT: 0,
     grid: [], ants: [], sources: [], edges: [], eggs: [], digs: [], toasts: [],
     works: [],                        // Bloom's channels & shades (see WORK_* above)
+    herds: [],                        // Bloom's aphid herds (see HERD_* above)
+    aphidEggs: 0,                     // herds overwintering as eggs in the nest
+    aphidToastT: 0,
     parent: { 0: null },              // trail tree: nodeId -> parent nodeId
     refunds: [],                      // segments on their way back after an erase
     dock: { sugar: 0, protein: 0 },
@@ -543,6 +564,26 @@ function updateSources(g, dt) {
       src.regrowAcc += dt / FLOWER_REGROW;
       while (src.regrowAcc >= 1 && src.amt < FLOWER_CAP) { src.regrowAcc -= 1; src.amt++; }
     }
+    // honeydew: a settled herd milks the stem far harder than it grows back,
+    // right through autumn — and wears it out in the process
+    const herd = herdOn(g, src.id);
+    if (herd && !herd.walking && !src.dead && sn !== 'Winter') {
+      const fresh = (src.wear || 0) < STEM_LIFE;
+      if (fresh) {
+        src.regrowAcc += dt * HERD_YIELD * herd.size / 1;
+        while (src.regrowAcc >= 1 && src.amt < FLOWER_CAP + 3) {
+          src.regrowAcc -= 1; src.amt++;
+          src.wear = (src.wear || 0) + 1;
+        }
+        if ((src.wear || 0) >= STEM_LIFE && g.aphidToastT <= 0) {
+          g.aphidToastT = 8;
+          toast(g, '🐞 The stem is milked dry — walk the herd to a fresh flower.', true, 'bloom');
+        }
+      }
+    } else if (!herd && (src.wear || 0) > 0) {
+      // left alone, a tired stem slowly freshens up again
+      src.wear = Math.max(0, src.wear - dt * (STEM_LIFE / STEM_RECOVER));
+    }
     // depleted wild sources / dead flowers with no edges quietly fade away;
     // with edges they stand as husks (junctions you're paying segments for)
     if (isHusk(src)) {
@@ -551,6 +592,46 @@ function updateSources(g, dt) {
         if (src.fadeT > 10) g.sources.splice(g.sources.indexOf(src), 1);
       } else src.fadeT = 0;
     }
+  }
+}
+
+function herdOn(g, srcId) { return g.herds.find(h => h.src === srcId && !h.walking); }
+function herdCap(g) { return g.milestone < HERD_UNLOCK ? 0 : 1 + Math.floor((g.milestone - HERD_UNLOCK) / 3); }
+
+// the herd's own life: it ambles between stems, grows fat on a fresh one, and
+// suffers in an unshaded drought. It never simply dies — it dwindles, and a
+// single aphid is enough to build back from.
+function updateHerds(g, dt) {
+  const sn = season(g).name;
+  g.aphidToastT -= dt;
+  for (const h of g.herds) {
+    const src = g.sources.find(s => s.id === h.src);
+    if (!src) { h.walking = false; continue; }
+    if (h.walking) {
+      const d = Math.hypot(src.x - h.x, src.y - h.y);
+      const step = HERD_WALK_SPEED * dt;
+      if (d <= step) { h.x = src.x; h.y = src.y; h.walking = false; }
+      else { h.x += (src.x - h.x) / d * step; h.y += (src.y - h.y) / d * step; }
+      continue;
+    }
+    h.x = src.x; h.y = src.y;
+    if (sn === 'Winter') continue;                     // they are eggs by now
+    // fat and happy on a fresh stem
+    if ((src.wear || 0) < STEM_LIFE && !src.dead && h.size < HERD_MAX) {
+      h.growAcc = (h.growAcc || 0) + dt;
+      if (h.growAcc >= HERD_GROW) { h.growAcc = 0; h.size++; }
+    }
+    // a bare drought shrivels them; Bloom's shade is what saves the herd
+    if (g.drought && shadePower(g) <= 0) {
+      h.sizeF = (h.sizeF === undefined ? h.size : h.sizeF) - HERD_DROUGHT_LOSS * dt;
+      if (h.sizeF < h.size) {
+        h.size = Math.max(1, Math.ceil(h.sizeF));
+        if (g.aphidToastT <= 0) {
+          g.aphidToastT = 12;
+          toast(g, '🐞 The drought is withering the herd — raise 🌿 shade over them.', true, 'bloom');
+        }
+      }
+    } else h.sizeF = h.size;
   }
 }
 
@@ -617,10 +698,34 @@ function applySeasonStart(g) {
     }
     if (woke) toast(g, `${woke} winter seed${woke > 1 ? 's' : ''} sprout${woke > 1 ? '' : 's'} with the thaw 🌼`, false, 'bloom');
     for (let i = 0; i < 4; i++) spawnWild(g);
+    // the aphid eggs wake — and how many made it is Burrow's doing entirely:
+    // a snug nest brings the whole herd back, a cold one only a remnant
+    if (g.aphidEggs > 0) {
+      const nestT = cellT(g, g.queenCell.c, g.queenCell.r);
+      const keep = Math.max(0.25, Math.min(1, (nestT - APHID_COLD) / (APHID_WARM - APHID_COLD)));
+      const woken = Math.max(1, Math.round(g.aphidEggs * keep));
+      const home = g.sources.find(s => s.type === 'nectar' && !s.dead && s.sproutT <= 0 && (s.wear || 0) < STEM_LIFE)
+        || g.sources.find(s => s.type === 'nectar' && !s.dead);
+      if (home) {
+        g.herds.push({ id: HERD_SEQ++, src: home.id, size: woken, x: home.x, y: home.y, walking: false, growAcc: 0 });
+        toast(g, keep >= 0.85
+          ? `🐞 The nest kept them snug (${Math.round(nestT)}°) — the whole herd wakes, ${woken} strong!`
+          : `🐞 The eggs woke thin — only ${woken} of ${g.aphidEggs} made it through a ${Math.round(nestT)}° winter.`,
+          keep < 0.85, 'all');
+      }
+      g.aphidEggs = 0;
+    }
   } else if (name === 'Winter') {
     g.prepared = g.warnWinter;
     g.warnWinter = false;
     if (g.ants.some(a => a.side === 'out')) toast(g, 'Ants are still outside in the frost!', true, 'bloom');
+    // no aphid survives a winter in the open: the herds come down the dock as
+    // eggs and spend the cold months in Burrow's nest
+    if (g.herds.length) {
+      g.aphidEggs = g.herds.reduce((n, h) => n + h.size, 0);
+      g.herds = [];
+      toast(g, `🐞 The herds are brought in as eggs (${g.aphidEggs}) — keep the nest warm and they'll wake in spring.`, false, 'all');
+    }
   } else {
     g.prepared = false;
   }
@@ -683,6 +788,7 @@ function tick(g, dt) {
   const sn = season(g).name;
 
   updateWeather(g, dt);
+  updateHerds(g, dt);   // before sources: the herd's size drives the honeydew
   updateSources(g, dt);
   updateWorks(g, dt);
   updateHeat(g, dt);
@@ -1371,6 +1477,30 @@ function command(g, role, cmd) {
     } else if (cmd.type === 'unwork') {
       const i = g.works.findIndex(v => v.id === (cmd.id | 0));
       if (i >= 0) g.works.splice(i, 1);
+    } else if (cmd.type === 'herd' || cmd.type === 'moveHerd') {
+      const src = g.sources.find(s => s.id === (cmd.src | 0));
+      if (!src) return;
+      if (src.type !== 'nectar' || src.dead || src.sproutT > 0) {
+        toast(g, 'Aphids only settle on a living flower.', true, 'bloom'); return;
+      }
+      if (season(g).name === 'Winter') {
+        toast(g, 'The aphids are eggs in the nest until spring.', true, 'bloom'); return;
+      }
+      if (g.herds.some(h => h.src === src.id)) return;   // already theirs
+      if (cmd.type === 'herd') {
+        if (g.milestone < HERD_UNLOCK) {
+          toast(g, 'No herds yet — grow the colony and the scouts will find aphids.', true, 'bloom'); return;
+        }
+        if (g.herds.length >= herdCap(g)) {
+          toast(g, `You can keep ${herdCap(g)} herd${herdCap(g) > 1 ? 's' : ''} for now — grow the colony for more.`, true, 'bloom'); return;
+        }
+        g.herds.push({ id: HERD_SEQ++, src: src.id, size: 2, x: src.x, y: src.y, walking: false, growAcc: 0 });
+        toast(g, '🐞 A herd settles in — this flower will run with honeydew.', false, 'bloom');
+      } else {
+        const h = g.herds.find(v => v.id === (cmd.id | 0));
+        if (!h) return;
+        h.src = src.id; h.walking = true;   // they amble over; see updateHerds
+      }
     } else if (cmd.type === 'recall') {
       g.recall = !g.recall;
     } else if (cmd.type === 'warn') {
@@ -1542,6 +1672,12 @@ function publicState(g) {
       cond: Math.round(w.cond * 100) / 100,
       built: w.built ? 1 : 0, buildT: w.built ? 0 : Math.ceil(w.buildT),
     })),
+    herds: g.herds.map(h => ({
+      id: h.id, src: h.src, size: h.size, walking: h.walking ? 1 : 0,
+      x: Math.round(h.x), y: Math.round(h.y),
+    })),
+    herdCap: herdCap(g), herdUnlock: HERD_UNLOCK, aphidEggs: g.aphidEggs,
+    stemLife: STEM_LIFE,
     worksCap: worksCap(g), workChannelDist: WORK_CHANNEL_MAX_DIST,
     drain: Math.round(drainPower(g) * 100) / 100,
     shade: Math.round(shadePower(g) * 100) / 100,
@@ -1553,7 +1689,7 @@ function publicState(g) {
     sources: g.sources.map(s => ({
       id: s.id, x: Math.round(s.x), y: Math.round(s.y), type: s.type, amt: s.amt,
       pl: s.planted ? 1 : 0, husk: isHusk(s) ? 1 : 0, sprout: s.sproutT > 0 ? Math.ceil(s.sproutT) : 0,
-      dm: s.dormant ? 1 : 0,
+      dm: s.dormant ? 1 : 0, wear: Math.round((s.wear || 0) * 10) / 10,
     })),
     edges: g.edges.map(e => ({
       id: e.id, a: e.a, b: e.b, cost: e.cost,
@@ -1576,4 +1712,5 @@ module.exports = {
   createGame, tick, command, publicState, SEASONS, storeTotals, stockCaps,
   frostRow, dampRow, inComfort, GRID, score,
   cellT, tempFit, outsideT, earthT, BROOD_T, GARDEN_T,
+  herdCap, STEM_LIFE, HERD_UNLOCK,
 };
