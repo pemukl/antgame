@@ -141,6 +141,18 @@ function cmd(obj) {
 
 $('joinBloom').onclick = () => join('bloom');
 $('joinBurrow').onclick = () => join('burrow');
+// Pace belongs to the colony, not to one browser: it is a shared command, so
+// both players always watch the same clock.
+const SPEED_LABEL = { 0.5: '½×', 1: '1×', 1.5: '1½×', 2: '2×', 3: '3×' };
+function speedLabel(v) { return SPEED_LABEL[v] || `${v}×`; }
+
+$('speedBtn').onclick = () => {
+  if (!curr) return;
+  const list = curr.speeds || [0.5, 1, 1.5, 2, 3];
+  const at = list.indexOf(curr.speed);
+  cmd({ type: 'speed', speed: list[(at + 1) % list.length] });
+};
+
 $('pauseBtn').onclick = () => cmd({ type: 'pause' });
 $('resumeBtn').onclick = () => cmd({ type: 'pause' });
 $('restartBtn').onclick = () => cmd({ type: 'restart' });
@@ -281,6 +293,7 @@ function onState() {
   $('pauseBtn').classList.toggle('on', !!s.paused);
   $('pauseBtn').textContent = s.paused ? '▶' : 'Ⅱ';
   $('pauseBtn').disabled = waiting;
+  updateSpeed(s);
 
   const seasonName = s.seasons[s.seasonIdx].name;
   $('seasonPill').textContent = `${seasonName} · Year ${s.year}`;
@@ -340,6 +353,31 @@ function onState() {
   lastLedge = s.seeds.ledge;
   lastHarvests = s.stats.harvests;
 }
+
+let speedRenderKey = '';
+function updateSpeed(s) {
+  const speed = s.speed || 1;
+  $('speedBtn').textContent = speedLabel(speed);
+  $('speedBtn').classList.toggle('on', speed !== 1);
+  $('speedBtn').title = `Colony pace ${speedLabel(speed)} — tap to change`;
+
+  // Same stable-node trick as the wish buttons: state streams several times a
+  // second, and replacing a button mid-gesture swallows the tap.
+  const list = s.speeds || [0.5, 1, 1.5, 2, 3];
+  if (speedRenderKey !== list.join(',')) {
+    $('speedChoices').innerHTML = list
+      .map(v => `<button type="button" data-speed="${v}">${speedLabel(v)}</button>`).join('');
+    speedRenderKey = list.join(',');
+  }
+  for (const button of $('speedChoices').children) {
+    button.classList.toggle('on', +button.dataset.speed === speed);
+  }
+}
+
+$('speedChoices').addEventListener('click', event => {
+  const button = event.target.closest('button[data-speed]');
+  if (button) cmd({ type: 'speed', speed: +button.dataset.speed });
+});
 
 function updateBloomBar(s) {
   const need = s.need === 'nectar' ? ['🍯', 'nectar'] : ['🍃', 'leaves'];

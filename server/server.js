@@ -18,7 +18,11 @@ const BROADCAST_EVERY = 1;   // broadcast every tick
 // dev flags for visual testing: DEMO=1 runs bots on BOTH roles (alongside any
 // humans — watch or interfere), SPEED=N fast-forwards the simulation clock
 const DEMO = !!process.env.DEMO;
-const SPEED = Math.max(0.1, +(process.env.SPEED || 1));
+// Pace is a shared, in-game setting rather than a launch flag: one colony, one
+// clock. SPEED only chooses where the dial starts.
+const SPEEDS = [0.5, 1, 1.5, 2, 3];
+let simSpeed = Math.max(0.1, +(process.env.SPEED || 1));
+let speedAcc = 0;
 
 let game = createGame();
 
@@ -144,6 +148,22 @@ const server = http.createServer(async (req, res) => {
         role: 'all',
       });
       if (game.toasts.length > 12) game.toasts.shift();
+    } else if (body.type === 'speed') {
+      // Either player may set the pace; both live in the same colony.
+      const next = SPEEDS.includes(+body.speed) ? +body.speed : 1;
+      if (next !== simSpeed) {
+        simSpeed = next;
+        speedAcc = 0;
+        game.toasts.push({
+          id: Date.now(),
+          msg: next === 1
+            ? `${role.toUpperCase()} set the colony back to its natural pace.`
+            : `${role.toUpperCase()} set the pace to ${next}×.`,
+          bad: false,
+          role: 'all',
+        });
+        if (game.toasts.length > 12) game.toasts.shift();
+      }
     } else if (body.type === 'bot') {
       // summon a bot partner for the OTHER role (if no human holds it)
       const other = role === 'bloom' ? 'burrow' : 'bloom';
@@ -204,8 +224,13 @@ setInterval(() => {
   const anyHuman = connected('bloom') || connected('burrow');
   const both = DEMO ? anyHuman : (sb !== 'free' && su !== 'free' && anyHuman);
   if (both && !manualPaused && !game.gameOver) {
-    // SPEED fast-forwards by running whole sub-ticks — same fidelity as 1×
-    for (let i = 0; i < Math.round(SPEED) && !game.gameOver; i++) {
+    // Pace changes how many whole sub-ticks a frame runs — same fidelity at
+    // every speed. The accumulator carries the remainder so half speeds simply
+    // skip frames instead of shortening them.
+    speedAcc += simSpeed;
+    const steps = Math.floor(speedAcc);
+    speedAcc -= steps;
+    for (let i = 0; i < steps && !game.gameOver; i++) {
       for (const r of ['bloom', 'burrow']) {
         if (DEMO && !botStates[r]) botStates[r] = bot.newBotState();
         if ((DEMO || (players[r] && players[r].bot)) && botStates[r]) bot.act(game, r, botStates[r], TICK);
@@ -221,6 +246,8 @@ setInterval(() => {
   const state = publicState(game);
   state.waiting = !both;
   state.paused = manualPaused;
+  state.speed = simSpeed;
+  state.speeds = SPEEDS;
   state.chronicle = chronicle;
   state.roles = { bloom: sb, burrow: su };
   const msg = `data: ${JSON.stringify(state)}\n\n`;

@@ -598,6 +598,18 @@ canvas {
 .or { margin: 15px 0; display: flex; align-items: center; gap: 10px; color: #9a9f94; font-size: 11px; }
 .or::before, .or::after { content: ''; height: 1px; flex: 1; background: #dddcd3; }
 .bot-button,
+.speed-row { margin: 4px 0 14px; }
+.speed-row > small { display: block; margin-bottom: 7px; color: #8a9385; font-size: 11px; }
+.speed-row #speedChoices { display: flex; justify-content: center; gap: 6px; }
+.speed-row button {
+  min-width: 52px;
+  padding: 8px 12px;
+  color: #667264;
+  background: #eeeade;
+  font-weight: 800;
+}
+.speed-row button.on { color: white; background: #765f83; }
+
 .pause-panel > button { padding: 12px 20px; background: #765f83; font-weight: 800; }
 .pause-panel > .restart-colony-button {
   margin-left: 8px;

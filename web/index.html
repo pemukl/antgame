@@ -37,6 +37,7 @@
 
       <div class="top-actions">
         <span id="roleInfo"></span>
+        <button id="speedBtn" class="icon-button" title="Pace of the colony — tap to change" aria-label="Pace of the colony">1×</button>
         <button id="pauseBtn" class="icon-button" title="Pause the shared colony" aria-label="Pause the shared colony">Ⅱ</button>
         <button id="muteBtn" class="icon-button" title="Toggle sound" aria-label="Toggle sound">♪</button>
       </div>
@@ -145,6 +146,10 @@
       <div class="rest-mark">☾</div>
       <h1>The colony is resting</h1>
       <p class="lede">Take your time. Everything will be right where you left it.</p>
+      <div class="speed-row" id="speedRow" role="group" aria-label="Pace of the colony">
+        <small>Pace of the colony</small>
+        <div id="speedChoices"></div>
+      </div>
       <button id="resumeBtn">Wake the colony</button>
       <button id="pauseRestartBtn" class="restart-colony-button">Restart this colony</button>
     </section>

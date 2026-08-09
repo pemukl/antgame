@@ -8,7 +8,9 @@ busier and more beautiful.
 
 The game is cooperative by construction. Neither player can damage the other
 half, resources never rot, and inactivity pauses progress rather than causing
-loss. Interest comes from shaping a living production rhythm, not averting
+loss. The pair share one clock: either player may pause it or set its pace
+between half and triple speed, because a cozy game should move at whatever
+speed the people playing it find comfortable. Interest comes from shaping a living production rhythm, not averting
 disaster or repeatedly clicking finished work.
 
 ## The two roles

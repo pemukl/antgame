@@ -51,6 +51,11 @@ rested meadow at a single good for a season. Bloom decides whether to pursue it
 or exploit temporarily abundant patches. Completing the wish gives a
 room-type-specific burst; missing it has no penalty.
 
+The colony has one shared clock. Either player can pause it, or set the pace
+from ½× to 3× with the button beside the pause control — the meadow, the
+seasons and the nest all move together, so the two of you always watch the same
+moment.
+
 Rooms work automatically—there is nothing to tend one click at a time. More
 ants unlock a few more foragers and chamber spaces, so the shared loop stays
 small and readable:
@@ -79,6 +84,10 @@ solo preview, choose a role and invite the gentle bot partner, or open:
 ```text
 http://localhost:8420/?role=bloom&bot=1
 ```
+
+`PORT` moves the server, and `SPEED=N` only chooses where the in-game pace dial
+starts. `DEMO=1` puts a bot on *both* roles for watching the simulation — it is
+a development flag, not a way to play.
 
 ## Checks
 
