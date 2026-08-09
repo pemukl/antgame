@@ -28,9 +28,9 @@ too: gardens strengthen neighbouring gardens, while nurseries thrive beside
 gardens and the warm hearth.
 
 The pantry has tight finite capacity; milestones add a little breathing room,
-but Larders are the main way to expand it. A shared
-supply strip shows both recipes, the ingredients demanded by the next room
-cycles, and current stock versus capacity. When fungus storage fills, mature
+but Larders are the main way to expand it. A shared supply strip keeps a
+compact recipe key beside the ingredients demanded by the next room cycles,
+and current stock versus capacity. When fungus storage fills, mature
 gardens wait rather than wasting their harvest. Burrow can also put nurseries
 into **Reserve** after their current cycle, saving nectar and fungus for a
 planned brood push or seasonal wish.

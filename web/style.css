@@ -319,11 +319,11 @@ button:disabled { opacity: .46; cursor: default; }
 
 .supplybar {
   width: min(1100px, 100%);
-  min-height: 54px;
+  min-height: 46px;
   margin: 0 auto;
   padding: 6px 14px;
   display: grid;
-  grid-template-columns: 1fr 1fr 1.15fr 1.55fr;
+  grid-template-columns: .75fr 1.15fr 1.6fr;
   gap: 8px;
   border-bottom: 1px solid rgba(76, 91, 68, .13);
   background: #edf2e5;
@@ -338,10 +338,17 @@ button:disabled { opacity: .46; cursor: default; }
   background: rgba(255,255,255,.58);
   line-height: 1.15;
 }
+.recipe-card {
+  padding-inline: 5px;
+  background: transparent;
+  opacity: .68;
+}
 .recipe-card small,
 .supply-card small { color: #7b8874; font-size: 8px; text-transform: uppercase; letter-spacing: .05em; }
+.recipe-card small { font-size: 7px; }
 .recipe-card b,
 .supply-card b { overflow: hidden; color: #42513f; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.recipe-card b { font-size: 9px; font-weight: 650; }
 .supply-card.near-full { background: #f2e3c8; }
 .supply-card.near-full b { color: #795f35; }
 .supply-card.shortage { background: #f1ded1; }
@@ -744,10 +751,12 @@ canvas {
   .room-tool > span:last-child { display: none; }
   .bloom-bar .role-orb { display: none; }
   .bloom-bar .task-card { flex: 1; }
-  .supplybar { min-height: 62px; padding: 5px 8px; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .supplybar { min-height: 44px; padding: 4px 8px; grid-template-columns: .8fr 1fr 1.25fr; gap: 4px; }
   .recipe-card, .supply-card { padding: 3px 6px; }
   .recipe-card small, .supply-card small { font-size: 6px; }
   .recipe-card b, .supply-card b { font-size: 8px; }
+  .recipe-card small { display: none; }
+  .recipe-card b { font-size: 7px; white-space: normal; }
   .wishbar { min-height: 58px; padding: 5px 8px; gap: 6px; }
   .wish-copy { min-width: 82px; }
   .wish-copy small { font-size: 7px; }
