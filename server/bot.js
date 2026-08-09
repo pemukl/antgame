@@ -9,8 +9,7 @@
 
 'use strict';
 
-const { command, storeTotals, stockCaps, GRID, cellT, tempFit, dampRow, BROOD_T, GARDEN_T,
-  herdCap, STEM_LIFE } = require('./game');
+const { command, storeTotals, stockCaps, GRID, cellT, tempFit, dampRow, BROOD_T, GARDEN_T } = require('./game');
 
 const DOCK = { x: 975, y: 310 };
 
@@ -96,14 +95,23 @@ function act(g, role, st, dt) {
     const wantRecall = (sn === 'Autumn' && g.seasonT > 36) || sn === 'Winter';
     if (wantRecall !== g.recall) command(g, 'bloom', { type: 'recall' });
 
-    // grow the tree: hook every living source to its nearest network node
+    // grow the tree: hook every living source in — but not blindly to the
+    // NEAREST node any more. Since v12 trails crowd, so a deep attach point
+    // pays a toll: everything it carries funnels through the whole chain above
+    // it. Charge each hop of depth ~a third of a segment when choosing where
+    // to attach, and the tree radiates instead of daisy-chaining.
     const inTree = (id) => id in g.parent;
     const nodePos = (id) => id === 0 ? DOCK : g.sources.find(s => s.id === id);
+    const depthOf = (id) => {
+      let d = 0, cur = id, guard = 0;
+      while (g.parent[cur] !== null && g.parent[cur] !== undefined && guard++ < 60) { cur = g.parent[cur]; d++; }
+      return d;
+    };
     const segFree = () => {
       let used = 0;
       for (const e of g.edges) used += e.cost;
       for (const r of g.refunds) used += r.amt;
-      return (8 + 2 * g.milestone) - used;
+      return (8 + 3 * g.milestone) - used;   // SEG_PER_MILESTONE is 3 since v9
     };
     for (const src of g.sources) {
       if (isHuskLike(src)) continue;
@@ -112,13 +120,15 @@ function act(g, role, st, dt) {
       // protein backing up on the dock = Burrow can't take more — stop
       // trailing carcasses until the jam clears (the dock IS the signal)
       if (src.type === 'carcass' && g.dock.protein >= 5) continue;
-      // nearest attach point among tree nodes (dock included)
-      let best = null, bestD = 601;
+      // best attach point = closest AFTER the depth toll (dock included)
+      let best = null, bestScore = Infinity, bestD = 0;
       for (const id of Object.keys(g.parent)) {
         const p = nodePos(+id);
         if (!p) continue;
         const d = Math.hypot(p.x - src.x, p.y - src.y);
-        if (d < bestD) { bestD = d; best = +id; }
+        if (d > 600) continue;
+        const score = d + 60 * depthOf(+id);
+        if (score < bestScore) { bestScore = score; best = +id; bestD = d; }
       }
       if (best === null) continue;
       const cost = Math.ceil(bestD / 150);
@@ -134,48 +144,12 @@ function act(g, role, st, dt) {
         command(g, 'bloom', { type: 'erase', id: touching[0].id });
       }
     }
-    // keep the weatherworks up: re-pack the worn ones first (cheap, instant),
-    // then raise whatever the cap still allows
-    const worn = g.works.find(w => w.built && w.cond < 0.5);
-    if (worn) {
-      command(g, 'bloom', { type: 'fixWork', id: worn.id });
-    } else {
-      // seeds fund both flowers and works. Year 1 belongs to the meadow — a
-      // colony with no flowers has nothing to shelter; once the seeds are
-      // flowing, keep one spare for planting and put the surplus into shelter.
-      const cap = 2 + Math.floor(g.milestone / 2);
-      if (g.year >= 2 && g.ledge > 1 && g.works.length < Math.min(cap, 3)) {
-        const site = WORK_SITES.find(st =>
-          !g.works.some(w => Math.hypot(w.x - st.x, w.y - st.y) < 90));
-        if (site) command(g, 'bloom', { type: 'work', kind: site.kind, x: site.x, y: site.y });
-      }
-    }
-
-    // the dairy: settle a herd once the colony is big enough to have found
-    // aphids, and walk them on as soon as they have milked a stem dry
-    if (sn !== 'Winter') {
-      const freshStem = (s) => s.type === 'nectar' && !s.dead && s.sproutT <= 0
-        && (s.wear || 0) < STEM_LIFE * 0.3 && !g.herds.some(h => h.src === s.id);
-      const cap = herdCap(g);
-      const tired = g.herds.find(h => {
-        const src = g.sources.find(s => s.id === h.src);
-        return !h.walking && (!src || src.dead || (src.wear || 0) >= STEM_LIFE);
-      });
-      if (tired) {
-        // prefer a fresh stem near the one they are leaving — a short amble
-        const from = g.sources.find(s => s.id === tired.src) || DOCK;
-        let best = null, bestD = Infinity;
-        for (const s of g.sources) {
-          if (!freshStem(s)) continue;
-          const d = Math.hypot(s.x - from.x, s.y - from.y);
-          if (d < bestD) { bestD = d; best = s; }
-        }
-        if (best) command(g, 'bloom', { type: 'moveHerd', id: tired.id, src: best.id });
-      } else if (g.herds.length < cap) {
-        const spot = g.sources.filter(freshStem)
-          .sort((a, b) => (b.planted ? 1 : 0) - (a.planted ? 1 : 0))[0];
-        if (spot) command(g, 'bloom', { type: 'herd', src: spot.id });
-      }
+    // weatherworks: year 1 belongs to the meadow — after that, spend the odd
+    // spare seed on shelter for the nest below (they are permanent now)
+    if (g.year >= 2 && g.ledge > 1 && g.works.length < 3) {
+      const site = WORK_SITES.find(st =>
+        !g.works.some(w => Math.hypot(w.x - st.x, w.y - st.y) < 90));
+      if (site) command(g, 'bloom', { type: 'work', kind: site.kind, x: site.x, y: site.y });
     }
 
     // plant seeds partway toward the food — a hub the tree can trunk through

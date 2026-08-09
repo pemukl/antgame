@@ -55,7 +55,6 @@ function run(verbose) {
           `dock=${g.dock.sugar}+${g.dock.protein} 🌰${g.seedStore}+${g.ledge} ` +
           `gardens=${gi.n}(${gi.growing}▲${gi.ripe}✓) flowers=${flowers} ` +
           `edges=${g.edges.length} works=${g.works.filter(w => w.built).length} ` +
-          `🐞${g.herds.reduce((n, h) => n + h.size, 0)}${g.aphidEggs ? `(${g.aphidEggs}e)` : ''} ` +
           `qHP=${Math.round(g.queenHP)} q@(${g.queenCell.c},${g.queenCell.r}) ⭐${score(g)}`);
       }
     }

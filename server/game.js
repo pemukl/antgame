@@ -38,7 +38,7 @@ const STOCK_CAP = 10;             // pieces per stockpile cell, sugar+protein mi
 // winter with a comfortable margin, while a careless one runs the stores low
 // and the queen takes a gentle, recoverable chill — a scare, not a death.
 const ANT_RATION = 82;            // s of colony time one sugar feeds one mouth
-const WINTER_EAT_MULT = 3.2;
+const WINTER_EAT_MULT = 2.9;   // (3.2 was compensation for the dairy glut — reverted with it)
 const FAMINE_DEATH = 25;          // s of empty stores between worker deaths (soft)
 const FREEZE_LIMIT = 8;           // s an ant survives outside in winter (they sprint home)
 const MAX_WILD = 11;
@@ -54,43 +54,28 @@ const EGG_FEED_TIME = 8;
 const GARDEN_STAGES = 4, GARDEN_STAGE_TIME = 12;
 const GARDEN_YIELD = 3, GARDEN_SEED_EVERY = 2;
 
-// ---------- aphid dairy — Bloom's herd, and the reason to keep walking ----------
-// A milestone hands Bloom a VERB, not a bigger number. A herd of aphids settled
-// on a flower turns it into a honeydew fountain — but aphids drain the stem they
-// milk, so every herd eventually has to be walked to a fresh flower. That walk
-// is the small, tactile, repeating job Bloom was missing. Aphids are tender:
-// a drought withers them unless Bloom has shade up, and they cannot survive a
-// winter outdoors at all — the eggs come down the dock and overwinter in the
-// nest, where they live or die by how warm BURROW keeps the place.
-const HERD_UNLOCK = 2;            // milestone that grants the first herd
-const HERD_MAX = 6;               // aphids in a full herd
-const HERD_GROW = 20;             // s per new aphid, on an untapped stem
-const HERD_YIELD = 0.24;          // extra nectar/s per aphid on the stem
-const STEM_LIFE = 9;              // nectar a stem gives before the aphids tire it
-const STEM_RECOVER = 45;          // s for an abandoned stem to freshen up again
-const HERD_WALK_SPEED = 90;       // px/s — the herd ambles, it does not sprint
-const HERD_DROUGHT_LOSS = 0.055;  // aphids/s lost to an unshaded drought
-const APHID_COLD = 4, APHID_WARM = 20;   // nest °C where overwintering goes 25% → 100%
-
 // ---------- weatherworks — Bloom's hands on Burrow's climate ----------
-// The two halves used to be joined only by the seed conveyor. Works let Bloom
-// spend surface labor on structures that bend the NEST's climate: channels
-// drain the melt away from the deep wing, shade keeps the drought off the
-// shallows. Bloom sees the forecast; works are how Bloom acts on it FOR Burrow.
+// Works let Bloom spend a seed on a structure that bends the NEST's climate:
+// a channel drains the melt away from the deep wing, shade keeps the drought
+// off the meadow and the shallows. Bloom sees the forecast; works are how
+// Bloom acts on it FOR Burrow. Like trails, they are permanent — this game
+// never takes back what you built (the v9 silt/wear/re-pack upkeep was cut in
+// v12: it was a maintenance chore wearing the costume of a mechanic).
 const WORK_BUILD_TIME = 6;        // s of an ant patting the earth into shape
 const WORK_MIN_SPACING = 85;
 const WORK_CHANNEL_MAX_DIST = 360;   // channels only drain if they run near the pit
-const WORK_DRAIN = 0.55;          // rows the damp is held back per healthy channel
-const WORK_SHADE = 1.4;           // how much a healthy shade eases the drought bake
-const WORK_WEAR = 0.30;           // condition lost each year to silt and sun
-const WORK_RAIN_SILT = 0.020;     // extra channel wear per second of rain
-const WORK_CAP_BASE = 2;          // works you may keep standing at milestone 0
+const WORK_DRAIN = 0.55;          // rows the damp is held back per channel
+const WORK_SHADE = 1.4;           // how much a shade eases the drought bake
 const WORK_EFFECT_CAP = 3;        // beyond this many of a kind, diminishing calm
 
-// the trail tree — segments are the scarce currency (Mini Metro lines)
-// (+3/milestone: playtesting v8 found Bloom pinned at 0 free segments with rich
-// far sources it could see but never reach — blocked, not merely idle)
+// the trail tree — segments are the scarce currency (Mini Metro lines).
+// Since v12 a trail also has THROUGHPUT: too many ants on one artery slow each
+// other down (soft, floored — never blocked), so the tree that reaches
+// everything down a single trunk stops being the right tree. Reach vs flow is
+// the whole Bloom decision now, played with the same two verbs it always had.
 const SEG_BASE = 8, SEG_PER_MILESTONE = 3;
+const CROWD_PER_SEG = 2.0;        // ants one paid segment carries at full pace
+const CROWD_FLOOR = 0.55;         // a jammed trail is slow, never stopped
 const SEG_PX = 150;               // 1 segment per 150 px of edge
 const EDGE_MAX_LEN = 600;         // forces trunks to hop through nodes
 const ERASE_REFUND_DELAY = 5;     // s before an erased edge's segments return
@@ -148,11 +133,10 @@ const QUEEN_T = { chill: 8, cold: 2 };   // below chill she stops laying; below 
 // so the nest needs a summer wing (shallow) and a winter wing (deep) and
 // everything breathes up and down the shaft once a year.
 function frostPeak(g) { return Math.min(9, 7.5 + 0.25 * (g.year - 1)); }
-// Bloom's works, summed by condition — a half-silted channel drains half as
-// well. Capped so a hedge of them can't erase the season entirely.
+// Bloom's works, counted — capped so a hedge of them can't erase the season.
 function workPower(g, kind) {
   let p = 0;
-  for (const w of g.works) if (w.kind === kind && w.built) p += w.cond;
+  for (const w of g.works) if (w.kind === kind && w.built) p++;
   return Math.min(WORK_EFFECT_CAP, p);
 }
 function drainPower(g) { return workPower(g, 'channel'); }
@@ -259,7 +243,7 @@ function queenBandStress(g) {
   return bandStress(g, g.queenCell.r);
 }
 
-let TOAST_SEQ = 1, SOURCE_SEQ = 1, EDGE_SEQ = 1, EGG_SEQ = 1, CARD_SEQ = 1, WORK_SEQ = 1, HERD_SEQ = 1;
+let TOAST_SEQ = 1, SOURCE_SEQ = 1, EDGE_SEQ = 1, EGG_SEQ = 1, CARD_SEQ = 1, WORK_SEQ = 1;
 
 // ---------- construction ----------
 function createGame() {
@@ -267,9 +251,6 @@ function createGame() {
     year: 1, seasonIdx: 0, seasonT: 0,
     grid: [], ants: [], sources: [], edges: [], eggs: [], digs: [], toasts: [],
     works: [],                        // Bloom's channels & shades (see WORK_* above)
-    herds: [],                        // Bloom's aphid herds (see HERD_* above)
-    aphidEggs: 0,                     // herds overwintering as eggs in the nest
-    aphidToastT: 0,
     parent: { 0: null },              // trail tree: nodeId -> parent nodeId
     refunds: [],                      // segments on their way back after an erase
     dock: { sugar: 0, protein: 0 },
@@ -391,9 +372,6 @@ function gardenCount(g) {
 }
 function gardenCap(g) { return 1 + g.milestone; }
 function segCap(g) { return SEG_BASE + SEG_PER_MILESTONE * g.milestone; }
-// works you may keep standing: 2 to start, one more every second milestone —
-// growth hands Bloom another way to shape the weather, not just a bigger number
-function worksCap(g) { return WORK_CAP_BASE + Math.floor(g.milestone / 2); }
 function segUsed(g) {
   let n = 0;
   for (const e of g.edges) n += e.cost;
@@ -564,26 +542,6 @@ function updateSources(g, dt) {
       src.regrowAcc += dt / FLOWER_REGROW;
       while (src.regrowAcc >= 1 && src.amt < FLOWER_CAP) { src.regrowAcc -= 1; src.amt++; }
     }
-    // honeydew: a settled herd milks the stem far harder than it grows back,
-    // right through autumn — and wears it out in the process
-    const herd = herdOn(g, src.id);
-    if (herd && !herd.walking && !src.dead && sn !== 'Winter') {
-      const fresh = (src.wear || 0) < STEM_LIFE;
-      if (fresh) {
-        src.regrowAcc += dt * HERD_YIELD * herd.size / 1;
-        while (src.regrowAcc >= 1 && src.amt < FLOWER_CAP + 3) {
-          src.regrowAcc -= 1; src.amt++;
-          src.wear = (src.wear || 0) + 1;
-        }
-        if ((src.wear || 0) >= STEM_LIFE && g.aphidToastT <= 0) {
-          g.aphidToastT = 8;
-          toast(g, '🐞 The stem is milked dry — walk the herd to a fresh flower.', true, 'bloom');
-        }
-      }
-    } else if (!herd && (src.wear || 0) > 0) {
-      // left alone, a tired stem slowly freshens up again
-      src.wear = Math.max(0, src.wear - dt * (STEM_LIFE / STEM_RECOVER));
-    }
     // depleted wild sources / dead flowers with no edges quietly fade away;
     // with edges they stand as husks (junctions you're paying segments for)
     if (isHusk(src)) {
@@ -595,63 +553,18 @@ function updateSources(g, dt) {
   }
 }
 
-function herdOn(g, srcId) { return g.herds.find(h => h.src === srcId && !h.walking); }
-function herdCap(g) { return g.milestone < HERD_UNLOCK ? 0 : 1 + Math.floor((g.milestone - HERD_UNLOCK) / 3); }
-
-// the herd's own life: it ambles between stems, grows fat on a fresh one, and
-// suffers in an unshaded drought. It never simply dies — it dwindles, and a
-// single aphid is enough to build back from.
-function updateHerds(g, dt) {
-  const sn = season(g).name;
-  g.aphidToastT -= dt;
-  for (const h of g.herds) {
-    const src = g.sources.find(s => s.id === h.src);
-    if (!src) { h.walking = false; continue; }
-    if (h.walking) {
-      const d = Math.hypot(src.x - h.x, src.y - h.y);
-      const step = HERD_WALK_SPEED * dt;
-      if (d <= step) { h.x = src.x; h.y = src.y; h.walking = false; }
-      else { h.x += (src.x - h.x) / d * step; h.y += (src.y - h.y) / d * step; }
-      continue;
-    }
-    h.x = src.x; h.y = src.y;
-    if (sn === 'Winter') continue;                     // they are eggs by now
-    // fat and happy on a fresh stem
-    if ((src.wear || 0) < STEM_LIFE && !src.dead && h.size < HERD_MAX) {
-      h.growAcc = (h.growAcc || 0) + dt;
-      if (h.growAcc >= HERD_GROW) { h.growAcc = 0; h.size++; }
-    }
-    // a bare drought shrivels them; Bloom's shade is what saves the herd
-    if (g.drought && shadePower(g) <= 0) {
-      h.sizeF = (h.sizeF === undefined ? h.size : h.sizeF) - HERD_DROUGHT_LOSS * dt;
-      if (h.sizeF < h.size) {
-        h.size = Math.max(1, Math.ceil(h.sizeF));
-        if (g.aphidToastT <= 0) {
-          g.aphidToastT = 12;
-          toast(g, '🐞 The drought is withering the herd — raise 🌿 shade over them.', true, 'bloom');
-        }
-      }
-    } else h.sizeF = h.size;
-  }
-}
-
-// works: finish what's being built, then let weather wear them down. Nothing
-// ever collapses — a neglected work just stops helping until someone re-packs
-// it, which is Bloom's quiet job on a calm afternoon.
+// works: an ant pats the earth into shape, and then the thing simply IS —
+// permanent, like everything else you build here.
 function updateWorks(g, dt) {
   for (const w of g.works) {
-    if (!w.built) {
-      w.buildT -= dt;
-      if (w.buildT <= 0) {
-        w.built = true;
-        toast(g, w.kind === 'channel'
-          ? '💧 A drainage channel is open — the melt will run off away from the nest.'
-          : '🌿 Shade is up — the meadow and the shallow chambers keep their cool.', false, 'all');
-      }
-      continue;
+    if (w.built) continue;
+    w.buildT -= dt;
+    if (w.buildT <= 0) {
+      w.built = true;
+      toast(g, w.kind === 'channel'
+        ? '💧 A drainage channel is open — the melt will run off away from the nest.'
+        : '🌿 Shade is up — the meadow and the shallow chambers keep their cool.', false, 'all');
     }
-    // rain silts the channels it fills; sun bleaches the shade a little slower
-    if (w.kind === 'channel' && g.raining) w.cond = Math.max(0, w.cond - WORK_RAIN_SILT * dt);
   }
 }
 
@@ -670,17 +583,6 @@ function applySeasonStart(g) {
     g.year++;
     g.stats.antsByYear.push(g.ants.length);
     g.yearStats = { antsStart: g.ants.length, harvests: 0, planted: 0 };
-    // a year of silt and sun wears the works down — Bloom re-packs them
-    for (const w of g.works) {
-      if (!w.built) continue;
-      const was = w.cond;
-      w.cond = Math.max(0, w.cond - WORK_WEAR);
-      if (was > 0.35 && w.cond <= 0.35) {
-        toast(g, w.kind === 'channel'
-          ? '💧 A channel is silting up — tap it to dig it clear again.'
-          : '🌿 The shade is thinning — tap it to patch it up.', true, 'bloom');
-      }
-    }
     g.prepared = g.warnMelt;
     g.warnMelt = false;
     // flowers age at the turn of the year; old ones wilt into husks.
@@ -698,34 +600,10 @@ function applySeasonStart(g) {
     }
     if (woke) toast(g, `${woke} winter seed${woke > 1 ? 's' : ''} sprout${woke > 1 ? '' : 's'} with the thaw 🌼`, false, 'bloom');
     for (let i = 0; i < 4; i++) spawnWild(g);
-    // the aphid eggs wake — and how many made it is Burrow's doing entirely:
-    // a snug nest brings the whole herd back, a cold one only a remnant
-    if (g.aphidEggs > 0) {
-      const nestT = cellT(g, g.queenCell.c, g.queenCell.r);
-      const keep = Math.max(0.25, Math.min(1, (nestT - APHID_COLD) / (APHID_WARM - APHID_COLD)));
-      const woken = Math.max(1, Math.round(g.aphidEggs * keep));
-      const home = g.sources.find(s => s.type === 'nectar' && !s.dead && s.sproutT <= 0 && (s.wear || 0) < STEM_LIFE)
-        || g.sources.find(s => s.type === 'nectar' && !s.dead);
-      if (home) {
-        g.herds.push({ id: HERD_SEQ++, src: home.id, size: woken, x: home.x, y: home.y, walking: false, growAcc: 0 });
-        toast(g, keep >= 0.85
-          ? `🐞 The nest kept them snug (${Math.round(nestT)}°) — the whole herd wakes, ${woken} strong!`
-          : `🐞 The eggs woke thin — only ${woken} of ${g.aphidEggs} made it through a ${Math.round(nestT)}° winter.`,
-          keep < 0.85, 'all');
-      }
-      g.aphidEggs = 0;
-    }
   } else if (name === 'Winter') {
     g.prepared = g.warnWinter;
     g.warnWinter = false;
     if (g.ants.some(a => a.side === 'out')) toast(g, 'Ants are still outside in the frost!', true, 'bloom');
-    // no aphid survives a winter in the open: the herds come down the dock as
-    // eggs and spend the cold months in Burrow's nest
-    if (g.herds.length) {
-      g.aphidEggs = g.herds.reduce((n, h) => n + h.size, 0);
-      g.herds = [];
-      toast(g, `🐞 The herds are brought in as eggs (${g.aphidEggs}) — keep the nest warm and they'll wake in spring.`, false, 'all');
-    }
   } else {
     g.prepared = false;
   }
@@ -788,7 +666,6 @@ function tick(g, dt) {
   const sn = season(g).name;
 
   updateWeather(g, dt);
-  updateHerds(g, dt);   // before sources: the herd's size drives the honeydew
   updateSources(g, dt);
   updateWorks(g, dt);
   updateHeat(g, dt);
@@ -806,6 +683,7 @@ function tick(g, dt) {
     }
     e.traffic = Math.max(0, (e.traffic || 0) - 0.05 * dt);
   }
+  updateCrowds(g, dt);
 
   if (sn === 'Spring' || sn === 'Summer') {
     g.sourceTimer += dt;
@@ -1057,6 +935,44 @@ function unloadAtDock(g, a) {
   return !a.carry;
 }
 
+// ---------- living trails: crowding ----------
+// The edge an ant is walking right now. Outbound it walks toward route[ri]
+// from route[ri-1]; homebound it walks toward route[ri] from route[ri+1].
+function antEdge(g, a) {
+  if (!a.route || a.ri === undefined) return null;
+  if (a.state === 'routeOut') {
+    return a.ri > 0 ? edgeBetween(g, a.route[a.ri - 1], a.route[a.ri]) : null;
+  }
+  if (a.state === 'routeBack') {
+    return a.ri + 1 < a.route.length ? edgeBetween(g, a.route[a.ri], a.route[a.ri + 1]) : null;
+  }
+  return null;
+}
+// Count who is on each trail, then give every edge a pace factor. A trail
+// carries CROWD_PER_SEG ants per paid segment at full stride; past that the
+// column bunches up and everyone slows — gently, floored, never stopped. This
+// is what makes one fat trunk the wrong tree: crowds are relieved by SHAPE,
+// several arteries sharing the load, and segments now buy flow, not just reach.
+function updateCrowds(g, dt) {
+  for (const e of g.edges) e.load = 0;
+  for (const a of g.ants) {
+    if (a.side !== 'out') continue;
+    const e = antEdge(g, a);
+    if (e) e.load++;
+  }
+  for (const e of g.edges) {
+    const cap = CROWD_PER_SEG * e.cost;
+    const target = e.load <= cap ? 1 : Math.max(CROWD_FLOOR, cap / e.load);
+    // ease, so the slowdown breathes instead of flickering tick to tick
+    e.crowd = (e.crowd === undefined ? 1 : e.crowd) + (target - (e.crowd === undefined ? 1 : e.crowd)) * Math.min(1, dt * 2.5);
+  }
+}
+// the pace of the trail underfoot (1 when off the network)
+function crowdPace(g, a) {
+  const e = antEdge(g, a);
+  return e && e.crowd !== undefined ? e.crowd : 1;
+}
+
 function updateOutsideAnt(g, a, dt) {
   switch (a.state) {
     case 'idleOut': {
@@ -1074,7 +990,7 @@ function updateOutsideAnt(g, a, dt) {
       if (g.recall) { a.state = 'routeBack'; break; }
       const node = nodePos(g, a.route[a.ri]);
       if (!node) { a.route = null; a.state = 'freeBack'; break; }
-      if (moveToward(a, node.x, node.y, outSpeed(g), dt, 4)) {
+      if (moveToward(a, node.x, node.y, outSpeed(g) * crowdPace(g, a), dt, 4)) {
         const src = srcById(g, a.route[a.ri]);
         if (harvestable(g, a, src)) { a.state = 'harvest'; a.timer = HARVEST_TIME; a.hdir = 1; break; }
         if (a.ri >= a.route.length - 1 || carryCount(a) >= 2) a.state = 'routeBack';
@@ -1112,7 +1028,7 @@ function updateOutsideAnt(g, a, dt) {
       }
       const node = nodePos(g, a.route[a.ri]);
       if (!node) { a.route = null; a.state = 'freeBack'; break; }
-      if (moveToward(a, node.x, node.y, outSpeed(g), dt, 4)) {
+      if (moveToward(a, node.x, node.y, outSpeed(g) * crowdPace(g, a), dt, 4)) {
         // pick up what we pass on the way home if a paw is free
         const src = srcById(g, a.route[a.ri]);
         if (carryCount(a) < 2 && !g.recall && harvestable(g, a, src)) {
@@ -1441,10 +1357,6 @@ function command(g, role, cmd) {
       const kind = cmd.kind === 'channel' ? 'channel' : 'shade';
       const x = +cmd.x, y = +cmd.y;
       if (!isFinite(x) || !isFinite(y) || x < 40 || x > WORLD.w - 60 || y < 45 || y > WORLD.h - 45) return;
-      if (g.works.length >= worksCap(g)) {
-        toast(g, `That's all the works you can keep up (${worksCap(g)}) — grow the colony, or tap ✕ Erase on one.`, true, 'bloom');
-        return;
-      }
       if (kind === 'channel' && Math.hypot(x - DOCK_POINT.x, y - DOCK_POINT.y) > WORK_CHANNEL_MAX_DIST) {
         toast(g, 'A channel only drains what it can reach — dig it closer to the pit.', true, 'bloom');
         return;
@@ -1461,46 +1373,13 @@ function command(g, role, cmd) {
       }
       g.ledge--;
       g.works.push({
-        id: WORK_SEQ++, x, y, kind, cond: 1, built: false, buildT: WORK_BUILD_TIME,
+        id: WORK_SEQ++, x, y, kind, built: false, buildT: WORK_BUILD_TIME,
       });
       const ant = g.ants.find(a => a.side === 'out' && a.state === 'idleOut');
       if (ant) { ant.state = 'plantGo'; ant.px = x; ant.py = y; }
-    } else if (cmd.type === 'fixWork') {
-      const w = g.works.find(v => v.id === (cmd.id | 0));
-      if (!w) return;
-      if (!w.built) return;
-      if (w.cond >= 0.995) { toast(g, 'That one is in good repair already.', true, 'bloom'); return; }
-      w.cond = 1;
-      const ant = g.ants.find(a => a.side === 'out' && a.state === 'idleOut');
-      if (ant) { ant.state = 'plantGo'; ant.px = w.x; ant.py = w.y; }
-      toast(g, w.kind === 'channel' ? '💧 The channel runs clear again.' : '🌿 The shade is patched.', false, 'bloom');
     } else if (cmd.type === 'unwork') {
       const i = g.works.findIndex(v => v.id === (cmd.id | 0));
       if (i >= 0) g.works.splice(i, 1);
-    } else if (cmd.type === 'herd' || cmd.type === 'moveHerd') {
-      const src = g.sources.find(s => s.id === (cmd.src | 0));
-      if (!src) return;
-      if (src.type !== 'nectar' || src.dead || src.sproutT > 0) {
-        toast(g, 'Aphids only settle on a living flower.', true, 'bloom'); return;
-      }
-      if (season(g).name === 'Winter') {
-        toast(g, 'The aphids are eggs in the nest until spring.', true, 'bloom'); return;
-      }
-      if (g.herds.some(h => h.src === src.id)) return;   // already theirs
-      if (cmd.type === 'herd') {
-        if (g.milestone < HERD_UNLOCK) {
-          toast(g, 'No herds yet — grow the colony and the scouts will find aphids.', true, 'bloom'); return;
-        }
-        if (g.herds.length >= herdCap(g)) {
-          toast(g, `You can keep ${herdCap(g)} herd${herdCap(g) > 1 ? 's' : ''} for now — grow the colony for more.`, true, 'bloom'); return;
-        }
-        g.herds.push({ id: HERD_SEQ++, src: src.id, size: 2, x: src.x, y: src.y, walking: false, growAcc: 0 });
-        toast(g, '🐞 A herd settles in — this flower will run with honeydew.', false, 'bloom');
-      } else {
-        const h = g.herds.find(v => v.id === (cmd.id | 0));
-        if (!h) return;
-        h.src = src.id; h.walking = true;   // they amble over; see updateHerds
-      }
     } else if (cmd.type === 'recall') {
       g.recall = !g.recall;
     } else if (cmd.type === 'warn') {
@@ -1669,16 +1548,9 @@ function publicState(g) {
     // both players see the works: Bloom builds them, Burrow feels them
     works: g.works.map(w => ({
       id: w.id, x: Math.round(w.x), y: Math.round(w.y), kind: w.kind,
-      cond: Math.round(w.cond * 100) / 100,
       built: w.built ? 1 : 0, buildT: w.built ? 0 : Math.ceil(w.buildT),
     })),
-    herds: g.herds.map(h => ({
-      id: h.id, src: h.src, size: h.size, walking: h.walking ? 1 : 0,
-      x: Math.round(h.x), y: Math.round(h.y),
-    })),
-    herdCap: herdCap(g), herdUnlock: HERD_UNLOCK, aphidEggs: g.aphidEggs,
-    stemLife: STEM_LIFE,
-    worksCap: worksCap(g), workChannelDist: WORK_CHANNEL_MAX_DIST,
+    workChannelDist: WORK_CHANNEL_MAX_DIST,
     drain: Math.round(drainPower(g) * 100) / 100,
     shade: Math.round(shadePower(g) * 100) / 100,
     ants: g.ants.map(a => ({
@@ -1689,11 +1561,12 @@ function publicState(g) {
     sources: g.sources.map(s => ({
       id: s.id, x: Math.round(s.x), y: Math.round(s.y), type: s.type, amt: s.amt,
       pl: s.planted ? 1 : 0, husk: isHusk(s) ? 1 : 0, sprout: s.sproutT > 0 ? Math.ceil(s.sproutT) : 0,
-      dm: s.dormant ? 1 : 0, wear: Math.round((s.wear || 0) * 10) / 10,
+      dm: s.dormant ? 1 : 0,
     })),
     edges: g.edges.map(e => ({
       id: e.id, a: e.a, b: e.b, cost: e.cost,
       orphan: e.orphan ? 1 : 0, traffic: Math.round((e.traffic || 0) * 100) / 100,
+      crowd: Math.round((e.crowd === undefined ? 1 : e.crowd) * 100) / 100,
     })),
     grid: gridRows,
     digs: g.digs.map(d => ({ c: d.c, r: d.r, f: d.fill ? 1 : 0 })),
@@ -1712,5 +1585,4 @@ module.exports = {
   createGame, tick, command, publicState, SEASONS, storeTotals, stockCaps,
   frostRow, dampRow, inComfort, GRID, score,
   cellT, tempFit, outsideT, earthT, BROOD_T, GARDEN_T,
-  herdCap, STEM_LIFE, HERD_UNLOCK,
 };

@@ -927,3 +927,70 @@ Supporting tweaks noted for a later pass: score rewards **throughput** (deliveri
 hatches, comfortable seasons) rather than `floor(storeTotal/5)` which pays you to
 hoard; and lean the dock JAM into a shared **flow meter** with a small colony-wide
 hum when kept clear — a "we're playing the same song" beat.
+
+---
+
+## 11. v12 — "the pruning & the living trails": fewer systems, each deeper (2026-08)
+
+The owner's brief: *"reduce the mechanisms and focus on what is really relevant
+and enjoyable."* Judged against our own shipped data, honestly — including
+against features shipped in this very document.
+
+### What was cut, and the evidence for cutting it
+- **The aphid dairy (v11), entirely.** Its own PR conceded it bought "a moment,
+  not an occupation" (Bloom idle 10.0 → 9.5), and it was the single biggest
+  bundle of player-facing rules on Bloom's side: settle, milk, stem wear, walk,
+  drought withering, winter eggs, wake %, caps. It also inflated the economy
+  enough that winter had to be hardened to compensate — `WINTER_EAT_MULT`
+  3.2 → 2.9 reverted with it.
+- **Weatherworks wear/condition/re-packing (v9).** The silt, the rain wear, the
+  "tap to re-pack" nudge, the works cap. A maintenance chore wearing the costume
+  of a mechanic — and a violation of the game's own stated principle, *"nothing
+  you build is ever erased."* Works now cost a seed, build once, and simply are.
+  Their two effects are unchanged and each fits in one sentence.
+
+Net **−331 lines**, and the pitch of each remaining system fits in a breath.
+
+### What was deepened: the living trails
+The one system that IS Bloom — the trail tree — was degenerate. Measured at
+year 8: **one artery leaving the pit, all 22 nodes on it, max depth 11.**
+Because segments only bought *reach*, the cheapest tree was a chain, and a
+chain was correct. One degree of freedom, one right answer, nothing to think
+about — which is where Bloom's idle third actually came from. v9 and v11 tried
+to fix that idle by adding *more construction to a game that was already all
+construction*; the fix was to give the existing construction an operating
+pressure instead.
+
+Now trails have **throughput**: an edge carries `CROWD_PER_SEG 2.0` ants per
+paid segment at full stride; past that everyone on it slows, floored at
+`CROWD_FLOOR 0.55` — soft, eased over ~0.4s, never blocked. The trail blushes
+amber and its marching dots bunch and crawl, so the jam is legible at a glance
+and so is the relief when a second artery takes the weight. Segments now buy
+reach *and* flow, which is a real dilemma every time, played with the same two
+verbs (draw, erase) Bloom always had. Zero new buttons, zero new objects.
+
+The bot's attach heuristic learned the same lesson (nearest-node → nearest
+after a 60 px/hop depth toll), and a stale seg-budget formula from v9 was fixed
+(`8+2/milestone` → `8+3/milestone` — the bot had been under-using its budget).
+
+### Measured (20-run batches; live browser verified, zero console errors)
+| | v11 | v12 |
+|---|---|---|
+| survival | 12/12 | **19/20** |
+| ants (year 8) | ~70 | **~82** |
+| Bloom idle seasons | ~9.5 | **8.1** (best of any version) |
+| Bloom cmds/min | ~11 | **12.6** (best of any version) |
+| arteries leaving the pit | 1 | **2–3** |
+| max tree depth | 11 | **~5** |
+| queen danger | ~2.6s | 1.9s |
+
+The proof the pressure is real: the same game played by the old chain-building
+bot ends at **42–49 ants**; the radial bot ends at **83–90**. Network shape is
+now roughly a 2× outcome. And an emergent property worth loving: loosening
+capacity doesn't clean the network — the colony just grows until it saturates
+it again. The pressure never resolves; the network is never finished.
+
+### Still open (unchanged)
+Score still rewards hoarding (`floor(storeTotal/5)`); the dock JAM could be a
+shared flow meter. Both remain the next candidates — as *changes to existing
+systems*, per the v12 lesson, not additions.
