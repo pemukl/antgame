@@ -5,13 +5,23 @@ other shapes the burrow, and everything they make crosses the same little dock.
 
 ## The whole game
 
-**Bloom** commits one forager to each open scent trail. The eight meadow
-patches are permanent, so trails are calm routing decisions rather than
-disposable chores. Every patch has a season or weather affinity; when its icon
-glows it harvests two goods at once but also empties twice as quickly. Rare
-root-seeds from Burrow permanently enlarge and speed up a chosen patch.
-The colony can sustain at most five trails, so even a fully rooted meadow
-always leaves three patches idle and keeps routing relevant in the long game.
+**Bloom** commits one forager to each open scent trail, and that forager stays
+there — what reaches the pantry is exactly the mix Bloom routed. The eight
+meadow patches are permanent, but they only recover while resting: a worked
+patch just trickles, while an idle one refills in about half a minute.
+
+How full a patch is decides what a trip is worth — brimming carries **2**,
+steady **1**, and a thin patch makes the forager work slowly for one. A season
+or weather affinity doubles that again, so a brimming favoured patch pays **4**
+a trip and burns out in three. The colony sustains at most five trails, so
+three patches are always breathing.
+
+So Bloom works a rotation: skim patches while they are brimming, move foragers
+on before they run thin, and keep rested patches in reserve for a colony wish
+or a rain window. A patch picked bare is never lost — its forager just waits by
+the dock until you move it. Rare root-seeds from Burrow permanently enlarge a
+chosen patch and speed its recovery, buying rotation slack that still matters
+once all eight are rooted.
 
 **Burrow** places three kinds of chamber:
 
@@ -36,15 +46,21 @@ into **Reserve** after their current cycle, saving nectar and fungus for a
 planned brood push or seasonal wish.
 
 At the start of Spring, Summer, and Autumn, Burrow chooses one of two **colony
-wishes**. Bloom decides whether to pursue its requested deliveries or exploit
-temporarily abundant patches. Completing the wish gives a room-type-specific
-burst; missing it has no penalty.
+wishes**. The ask grows with the colony, so answering one means pointing a
+rested meadow at a single good for a season. Bloom decides whether to pursue it
+or exploit temporarily abundant patches. Completing the wish gives a
+room-type-specific burst; missing it has no penalty.
 
 Rooms work automatically—there is nothing to tend one click at a time. More
 ants unlock a few more foragers and chamber spaces, so the shared loop stays
 small and readable:
 
-`planned trails → pantry → gardens → roots → stronger patches → nurseries → ants`
+`rotated trails → pantry → gardens → roots → stronger patches → nurseries → ants`
+
+Nectar and leaves wait in separate lanes on the dock, so over-routing one good
+backs that lane up in plain sight without ever stalling the other. The meadow
+holds five flower patches to three leaf piles, because every ant costs 2🍯 and
+— through one mushroom — 1🍃.
 
 There are no death spirals or upkeep traps. Shortages, full storage, and
 reserved nurseries create soft bottlenecks: rooms simply wait and show why.

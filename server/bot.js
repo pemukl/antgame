@@ -1,6 +1,7 @@
-// A gentle partner bot for Bloom & Burrow v18.
-// It makes the same infrequent, structural decisions as a person: commit one
-// forager to a trail, root a favourite patch, arrange rooms, and shift focus.
+// A gentle partner bot for Bloom & Burrow v19.
+// It makes the same infrequent, structural decisions as a person: work a patch
+// while it is brimming, move the forager on when it thins, root a favourite
+// patch, arrange rooms, and shift focus.
 
 'use strict';
 
@@ -12,6 +13,10 @@ const {
   pantryCaps,
   resourceNeed,
   sourceFavored,
+  pantryFree,
+  dockFree,
+  patchFill,
+  harvestYield,
   GRID,
 } = require('./game');
 
@@ -46,37 +51,43 @@ function meadowAct(g, st) {
   if (st.routeT > 0) return;
   const wanted = resourceNeed(g);
 
-  if (g.edges.length >= routeCap(g)) {
-    const open = g.edges
-      .map(e => g.sources.find(src => src.id === e.b))
-      .filter(Boolean)
-      .sort((a, b) => a.amt - b.amt)[0];
-    const alternative = g.sources
-      .filter(s => !hasActiveRoute(g, s.id) && s.amt > Math.max(3, s.max * 0.55))
-      .sort((a, b) => {
-        const av = (sourceGood(a) === wanted ? 20 : 0) + (sourceFavored(g, a) ? 14 : 0) + a.amt;
-        const bv = (sourceGood(b) === wanted ? 20 : 0) + (sourceFavored(g, b) ? 14 : 0) + b.amt;
-        return bv - av;
-      })[0];
-    if (open && alternative && (open.amt === 0 || sourceGood(open) !== wanted
-      || (sourceFavored(g, alternative) && !sourceFavored(g, open)))) {
-      command(g, 'bloom', { type: 'route', id: open.id });
-      command(g, 'bloom', { type: 'route', id: alternative.id });
-      st.routeT = 12;
-    }
+  // Nothing reassigns foragers behind Bloom's back any more, so the mix that
+  // reaches the pantry is whatever the trails say. A good the nest cannot
+  // store is worth almost nothing, however lush the patch looks.
+  const goodValue = good => {
+    const room = pantryFree(g, good) + dockFree(g, good);
+    if (room <= 1) return 0.05;
+    return (good === wanted ? 1.7 : 0.7) * Math.min(1, room / 6);
+  };
+
+  // What one forager-trip is worth right now: yield the nest can use, minus
+  // the walk. Fullness breaks ties toward patches with a long brimming run.
+  const worth = src => harvestYield(g, src) * 10 * goodValue(sourceGood(src))
+    + patchFill(src) * 3
+    + (src.planted ? 2 : 0)
+    - Math.hypot(975 - src.x, 310 - src.y) / 90;
+
+  const rested = g.sources
+    .filter(s => !hasActiveRoute(g, s.id) && !s.sprout)
+    .sort((a, b) => worth(b) - worth(a))[0];
+  if (!rested) return;
+
+  if (g.edges.length < routeCap(g)) {
+    command(g, 'bloom', { type: 'route', id: rested.id });
+    st.routeT = 4;
     return;
   }
 
-  const candidate = g.sources
-    .filter(s => !hasActiveRoute(g, s.id))
-    .sort((a, b) => {
-      const av = (sourceGood(a) === wanted ? 20 : 0) + (sourceFavored(g, a) ? 14 : 0) + a.amt + (a.planted ? 4 : 0);
-      const bv = (sourceGood(b) === wanted ? 20 : 0) + (sourceFavored(g, b) ? 14 : 0) + b.amt + (b.planted ? 4 : 0);
-      return bv - av;
-    })[0];
-  if (candidate) {
-    command(g, 'bloom', { type: 'route', id: candidate.id });
-    st.routeT = 4;
+  // Rotation: pull the forager off the tiredest trail once a rested patch is
+  // clearly worth more, and let the tired one breathe back to brimming.
+  const tired = g.edges
+    .map(e => g.sources.find(src => src.id === e.b))
+    .filter(Boolean)
+    .sort((a, b) => worth(a) - worth(b))[0];
+  if (tired && worth(rested) > worth(tired) + 10) {
+    command(g, 'bloom', { type: 'route', id: tired.id });
+    command(g, 'bloom', { type: 'route', id: rested.id });
+    st.routeT = 7;
   }
 }
 
@@ -152,14 +163,18 @@ function burrowAct(g, st) {
 
   if (roomCount(g) + g.builds.length >= roomCap(g)) return;
   const caps = pantryCaps(g);
-  const pressure = g.dock.nectar + g.dock.leaves >= 8
-    || g.store.nectar >= caps.nectar * 0.9
-    || g.store.leaves >= caps.leaves * 0.9
-    || g.store.fungus >= caps.fungus * 0.9;
-  const desiredLarders = Math.min(3, Math.floor((gardens + nurseries) / 5));
+  // Storage only pays once there is production worth buffering: a burst of
+  // deliveries is a reason to hatch and plant more, not to line the walls.
+  const pressure = gardens + nurseries >= 4
+    && (g.store.nectar >= caps.nectar * 0.9
+      || g.store.leaves >= caps.leaves * 0.9
+      || g.store.fungus >= caps.fungus * 0.9);
+  const desiredLarders = Math.min(3, Math.floor((gardens + nurseries) / 4));
   const kind = (larders < desiredLarders || (pressure && larders < 3))
     ? 'larder'
-    : (gardens <= nurseries ? 'garden' : 'nursery');
+    // One garden (1🍄 per 30s) keeps roughly two nurseries (1🍄 per 65s) fed.
+    // Building them 1:1 just piles up fungus with nowhere to go.
+    : (nurseries > gardens * 1.3 ? 'garden' : 'nursery');
   const canPay = kind === 'garden' ? g.store.leaves >= 2
     : (kind === 'nursery' ? g.store.nectar >= 2 : g.store.nectar >= 2 && g.store.leaves >= 2);
   if (!canPay) return;

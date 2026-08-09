@@ -1,4 +1,4 @@
-// Feel metrics for v18 "the working pantry".
+// Feel metrics for v19 "the meadow breathes".
 // Measures whether the shared loop stays visible and whether both players keep
 // making a small number of meaningful actions rather than fighting upkeep.
 // Usage: node feel.js [years] [runs]

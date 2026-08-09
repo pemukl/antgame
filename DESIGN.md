@@ -1,4 +1,4 @@
-# Bloom & Burrow — “the working pantry”
+# Bloom & Burrow — “the meadow breathes”
 
 ## Promise
 
@@ -13,26 +13,38 @@ disaster or repeatedly clicking finished work.
 
 ## The two roles
 
-### Bloom — commit the flow
+### Bloom — work the rotation
 
-- Tap a patch to commit or recall one dedicated forager.
+- Tap a patch to commit or recall one dedicated forager. That forager stays
+  with its trail: what reaches the pantry is exactly the mix Bloom routed.
 - Eight permanent patches compete for at most five foragers. The cap never
-  reaches eight, preserving Bloom's decision space after every patch is rooted.
+  reaches eight, so three patches are always resting.
 - Burrow’s current ingredient request is always visible.
-- The route meter names the next season, so patch-affinity icons support
-  planning before the meadow changes rather than only reacting afterward.
+- The route meter names the next season and counts the brimming patches held
+  in reserve, so Bloom can position for a window before it opens.
 - Spend a rare root-seed to permanently improve one of eight fixed patches.
-- Read patch affinities: Spring, Summer, Autumn, and rain can make a patch
-  harvest 2× while consuming two stock.
+- Read patch affinities: Spring, Summer, Autumn, and rain double a patch’s
+  yield while draining it twice as fast.
 
-A rooted patch gains six capacity and much faster regrowth. Root-seeds arrive
-from global garden progress, take longer after each upgrade, cap at two, and
-stop entirely once the meadow is complete.
+**The meadow breathes.** A patch only recovers while no forager is committed to
+it — a worked patch merely trickles, while a rested one refills in about half a
+minute. How full a patch is decides what a trip is worth: brimming carries two
+goods, steady one, and a thin patch makes the forager work slowly for a single
+good. A 2× affinity window doubles that again, so a brimming favoured patch
+pays four a trip and burns out in three.
+
+That is Bloom’s job: skim patches while they are brimming, move foragers on
+before they run thin, and keep enough rested patches in reserve to answer a
+colony wish or ride a rain window. Running a patch bare is never punished — the
+forager simply waits by the dock, which is the game asking for one small
+decision. A rooted patch holds more and recovers faster, so root-seeds buy
+rotation slack rather than a one-off bonus, and the meadow stays worth reading
+long after all eight are rooted.
 
 Bloom’s pleasure is a stable living map: trails pulse, ants carry visible
-goods, patch values change with the moment, and a few favourite places grow
-lush. A glowing 2× patch may conflict with the current colony wish, so routing
-is not reducible to choosing whichever ingredient is lowest.
+goods, fullness rings shift from gold to pale and back, and a few favourite
+places grow lush. A glowing 2× patch may conflict with the current colony wish,
+so routing is not reducible to choosing whichever ingredient is lowest.
 
 ### Burrow — shape the engine
 
@@ -61,6 +73,9 @@ Gardens consume one leaf and produce fungus. Their shared harvest progress
 eventually produces a root-seed that an indoor worker visibly carries upward.
 Nurseries consume nectar and fungus and hatch an ant.
 
+Nectar and leaves queue in separate lanes on the dock. A good backing up is
+honest feedback on Bloom's routing, and it can never stall the other good.
+
 Base pantry capacity starts at 12 nectar/leaves and 5 fungus. Milestones add a
 limited amount, while each Larder adds 6 raw-goods spaces and 3 fungus spaces.
 Because Larders consume scarce chamber capacity and cost both routed goods,
@@ -70,7 +85,10 @@ Mature gardens wait at completion when fungus storage is full. These are soft
 bottlenecks with visible causes, giving players reasons to forecast demand,
 reserve brood production, change focus, and reroute Bloom before a shortage.
 
-Colony wishes are optional shared opportunities, never obligations:
+Colony wishes scale with the colony, so answering one always means pointing a
+prepared meadow at a single good for a season rather than waiting for the
+pantry to drift past a small number. They stay optional shared opportunities,
+never obligations:
 
 - **Brood Picnic:** route nectar; active nurseries jump ahead.
 - **Mushroom Mulch:** route leaves; gardens advance and root progress grows.
@@ -81,6 +99,10 @@ Wishes refresh in Spring, Summer, and Autumn, while Winter remains a quiet
 watch-the-nest season.
 
 ## Shared growth
+
+The meadow holds five flower patches and three leaf piles, because every ant
+costs 2 nectar and — through one mushroom — 1 leaf. An evenly split meadow
+starves for nectar as soon as Burrow stops over-building gardens.
 
 The colony begins with eight ants, one garden, one nursery, three available
 foragers, and space for one new room. Population milestones unlock additional
@@ -98,7 +120,8 @@ Seasons change pace and presentation, never threaten the colony.
 - **Spring:** nectar returns quickly; gentle rain occasionally softens trails.
 - **Summer:** foragers walk a little faster.
 - **Autumn:** leaf piles refill quickly.
-- **Winter:** every forager comes home; the company makes rooms run faster.
+- **Winter:** every forager comes home, so the whole meadow rests at once
+  and Spring opens on eight full patches; the company makes rooms run faster.
 
 ## Deliberately absent
 
@@ -106,7 +129,8 @@ There is no per-ant worker allocation, per-room tending, arbitrary patch
 placement, spring patch clutter, resource decay, queen health,
 starvation, temperature field, frost or damp bands, recalls,
 hand-feeding, movable queen, trail segment accounting, trail crowding, orphan
-branches, garden slot currency, or destructive weather.
+branches, garden slot currency, or destructive weather. A patch worked to
+nothing is never lost — it simply rests.
 
 Every remaining mechanic serves one of three visible relationships: changing
 meadow opportunities, burrow production choices, or the exchange between the

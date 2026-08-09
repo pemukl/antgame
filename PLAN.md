@@ -1,32 +1,49 @@
-# v18 working-pantry pass — completed
+# v19 meadow-breathes pass — completed
 
 ## Target feeling
 
-“We made this tiny place together, and it is humming.”
+“The meadow is mine to keep in rhythm, and the nest can feel it.”
+
+## Problem
+
+Bloom's job was decorative. Four things made it so:
+
+1. **The best five patches were a solved set.** Patches were ordered by
+   fullness × affinity × wanted-good, so there was a dominant answer.
+2. **An autopilot undid every choice.** Ants were reassigned per trip toward
+   whatever the pantry lacked, so a bad trail set self-corrected. Choices that
+   cannot be wrong cannot be right either.
+3. **Nothing Bloom did left a mark.** Patches regrew while being worked, so the
+   meadow had no memory of past routing.
+4. **Throughput was worthless.** The pantry sat pinned at capacity, so more
+   goods bought nothing — measurably, a set-and-forget Bloom scored the same as
+   an attentive one.
 
 ## Changes
 
-1. Keep one dedicated forager per trail and rare permanent patch upgrades.
-2. Give every patch a readable season or rain affinity with a 2× harvest window.
-3. Let Burrow choose one of two colony wishes each active season.
-4. Give each wish a distinct delivery target and room-production reward.
-5. Make Bloom weigh the wish against travel, stock, rooted patches, and 2× windows.
-6. Keep Winter quiet and make missed wishes harmless.
-7. Teach the partner bots to evaluate wish rewards and temporary patch value.
-8. Give seasonal wish selection to Burrow and delay partner bots for four seconds.
-9. Add finite pantry capacity, exact recipe explanations, and next-cycle demand.
-10. Let Burrow reserve nursery inputs for planned production pushes.
-11. Add a Pantry work shift that trades room speed for faster, larger hauling.
-12. Add Larders as a chamber-capacity tradeoff for permanent storage growth.
-13. Show supply shortages and the next season directly in the planning bars.
+1. Give each trail a dedicated forager that stays with its patch, so the mix
+   reaching the pantry is exactly the mix Bloom routed.
+2. Let patches recover only while resting; a worked patch merely trickles.
+3. Scale harvest yield to fullness — brimming 2, steady 1, thin 1 and slow —
+   with affinity windows doubling it to as much as 4 a trip.
+4. Make a bare patch park its forager at the dock: a visible ask, never a loss.
+5. Give nectar and leaves separate dock lanes so one good backing up reports a
+   routing mistake without stalling the other.
+6. Stock the meadow five flowers to three leaf piles to match the 2:1 recipe.
+7. Scale colony wishes with the colony so answering one needs a prepared meadow.
+8. Draw fullness rings, per-trip yield chips, dock lanes, and a rotation hint.
+9. Teach the partner bots to rotate, to value a good the pantry cannot store at
+   nearly nothing, and to stop over-building larders and gardens.
 
 ## Result
 
-- Bloom now makes recurring situational route choices without route spam.
-- Burrow chooses seasonal priorities, worker emphasis, storage investment,
-  production timing, and a synergistic layout.
-- Both roles average only a few actions per minute while sharing a visible short-term aim.
-- Supply and demand now create visible, recoverable bottlenecks instead of unbounded stockpiles.
-- There are still only three ingredients, two production recipes, and no failure states.
-- Ant hauling, room cycles, and winter recall remain automatic; Burrow only
-  chooses the colony-wide shift and capacity plan.
+- Bloom now runs a rotation: skim brimming patches, move on before they thin,
+  hold rested patches for wishes and 2× windows.
+- Bloom's play finally changes the outcome — 204 ants rotating against 138
+  set-and-forget over the same span, a gradient that pauses progress rather
+  than punishing it.
+- Colony growth is unchanged for attentive play (68 ants over five years
+  against 66 before) on fewer, weightier actions: 5.0/min against 6.8.
+- Fixes a real wall: the old 4:4 meadow could not feed a nursery-heavy colony
+  past ~100 ants, and one good would run dry.
+- Still no failure states, no per-ant sliders, three ingredients, two recipes.

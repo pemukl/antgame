@@ -1,8 +1,8 @@
-// Bloom & Burrow — authoritative simulation, v18 "the working pantry".
+// Bloom & Burrow — authoritative simulation, v19 "the meadow breathes".
 //
 // The whole game is one friendly loop shared by two people:
 //
-//   BLOOM opens scent trails -> ants bring nectar and leaves home
+//   BLOOM rotates scent trails -> ants bring nectar and leaves home
 //   BURROW grows gardens -> fungus and seeds
 //   BURROW grows nurseries -> more ants
 //   seeds return to BLOOM -> permanent flowers -> a larger colony
@@ -21,7 +21,10 @@ const DOCK_POINT = { x: 975, y: 310 };
 const ENTRANCE = { c: 0, r: 0 };
 const HEARTH = { c: 4, r: 2 };
 
-const DOCK_CAP = 20;
+// Nectar and leaves queue in their own lanes on the dock. One good backing up
+// is honest feedback on Bloom's routing; it must never stall the other good.
+const DOCK_LANE = 10;
+const DOCK_CAP = DOCK_LANE * 2;
 const LEDGE_CAP = 2;
 const ANT_SPEED_OUT = 125;
 const ANT_SPEED_IN = 3.0;
@@ -32,6 +35,16 @@ const HAUL_LOAD = 2;
 const GARDEN_TIME = 30;
 const NURSERY_TIME = 65;
 const ROOT_BONUS = 6;
+
+// The meadow breathes. A patch only truly recovers while no forager is
+// committed to it, and how full it is decides how much each trip carries.
+// Together those two rules turn "pick the best five patches" into a rotation:
+// skim a patch while it is brimming, then let it rest and lean on another.
+const REST_FULL = 26;          // seconds for an empty resting patch to refill
+const WORKED_REST_MULT = 10;   // a worked patch only trickles; resting is how a patch recovers
+const BRIMMING = 0.5;          // fullness at or above this carries double
+const THIN = 0.2;              // below this the harvest itself gets slow
+const THIN_HARVEST = 1.9;
 
 const SEASONS = [
   { name: 'Spring', len: 52, events: [{ t: 14, dur: 6, kind: 'rain' }] },
@@ -139,7 +152,7 @@ function createGame() {
   g.grid[3][3].active = true;
   g.grid[3][3].progress = 14;
   g.grid[3][5].active = true;
-  g.grid[3][5].progress = 32;
+  g.grid[3][5].progress = 39;
   g.store.leaves--;
   g.store.nectar -= 2;
   g.store.fungus--;
@@ -148,15 +161,21 @@ function createGame() {
 
   // Starter geography is intentionally composed, not random: both resources
   // are obvious and in reach, and farther patches invite later rerouting.
+  //
+  // The mix is not decorative. Every ant costs 2🍯 and — through one mushroom —
+  // 1🍃, so the colony drinks nectar about twice as fast as it eats leaves. A
+  // meadow of four and four therefore runs dry of nectar the moment Burrow
+  // stops over-building gardens; five richer flower patches keep the scarce
+  // lane deep enough that Bloom always has somewhere rested to rotate to.
   const starters = [
-    ['nectar', 790, 185, 8, 'spring'],
-    ['leaf', 750, 445, 8, 'autumn'],
-    ['nectar', 560, 330, 10, 'rain'],
-    ['leaf', 430, 145, 11, 'summer'],
-    ['nectar', 285, 455, 12, 'summer'],
-    ['leaf', 135, 285, 13, 'rain'],
-    ['nectar', 215, 100, 10, 'spring'],
-    ['leaf', 590, 520, 10, 'autumn'],
+    ['nectar', 790, 185, 12, 'spring'],
+    ['leaf', 750, 445, 11, 'autumn'],
+    ['nectar', 560, 330, 15, 'rain'],
+    ['leaf', 430, 145, 13, 'summer'],
+    ['nectar', 285, 455, 16, 'summer'],
+    ['leaf', 135, 285, 14, 'rain'],
+    ['nectar', 215, 100, 14, 'spring'],
+    ['nectar', 590, 520, 13, 'autumn'],
   ];
   for (const [type, x, y, max, trait] of starters) addPatch(g, type, x, y, max, false, trait);
 
@@ -318,6 +337,7 @@ function activeEdge(g, sourceId) { return g.edges.find(e => e.b === sourceId); }
 function sourceById(g, id) { return g.sources.find(s => s.id === id); }
 function sourceGood(source) { return source.type === 'leaf' ? 'leaves' : 'nectar'; }
 function dockTotal(g) { return g.dock.nectar + g.dock.leaves; }
+function dockFree(g, good) { return Math.max(0, DOCK_LANE - g.dock[good]); }
 
 function rebuildParent(g) {
   g.parent = { 0: null };
@@ -337,6 +357,7 @@ function addPatch(g, type, x, y, max, planted, trait) {
     trait: trait || 'steady',
     sproutT: 0,
     regrowAcc: 0,
+    bareT: 0,
   };
   g.sources.push(src);
   return src;
@@ -352,16 +373,55 @@ function sourceFavored(g, src) {
   return false;
 }
 
+// Fullness is the whole meadow language: brimming patches pay double, thin
+// ones make the forager work slowly for a single good. Nothing is ever lost —
+// a neglected patch just becomes a poor place to send someone.
+function patchFill(src) { return src.amt / Math.max(1, src.max); }
+
+function patchTier(src) {
+  const fill = patchFill(src);
+  if (fill >= BRIMMING) return 'brimming';
+  if (fill >= THIN) return 'steady';
+  return src.amt > 0 ? 'thin' : 'bare';
+}
+
+function harvestYield(g, src) {
+  const base = patchTier(src) === 'brimming' ? 2 : 1;
+  return Math.min(src.amt, base * (sourceFavored(g, src) ? 2 : 1));
+}
+
+function harvestSeconds(src) {
+  return patchTier(src) === 'thin' ? HARVEST_TIME * THIN_HARVEST : HARVEST_TIME;
+}
+
+// One resting patch always refills in about the same half-minute, whatever its
+// size, so rooting a patch buys a longer brimming phase rather than a slower
+// one. Winter rests everything: spring opens on a full meadow.
 function sourceRegrowSeconds(g, src) {
   const sn = season(g).name;
-  if (sn === 'Winter') return Infinity;
-  if (src.planted) return sn === 'Spring' ? 5.5 : (sn === 'Summer' ? 7 : 11);
-  if (src.type === 'nectar') return sn === 'Spring' ? 8 : (sn === 'Summer' ? 11 : 17);
-  return sn === 'Autumn' ? 7 : (sn === 'Summer' ? 12 : 15);
+  const nectar = src.type === 'nectar';
+  let full = REST_FULL;
+  if (nectar && sn === 'Spring') full *= 0.75;
+  if (!nectar && sn === 'Autumn') full *= 0.75;
+  if (sn === 'Summer') full *= 0.9;
+  if (sn === 'Winter') full *= 1.3;
+  if (src.planted) full *= 0.7;
+  const per = full / Math.max(1, src.max);
+  return activeEdge(g, src.id) ? per * WORKED_REST_MULT : per;
+}
+
+// Running a patch dry is never punished, but it is always announced: an idle
+// forager by the dock is the game asking Bloom for one small decision.
+function noteBarePatch(g, src) {
+  if (src.bareT > 0) return;
+  src.bareT = 50;
+  toast(g, `${src.type === 'leaf' ? 'A leaf patch' : 'A flower patch'} is picked bare — `
+    + 'let it breathe and move that forager somewhere brimming.', false, 'bloom');
 }
 
 function updateSources(g, dt) {
   for (const src of g.sources) {
+    src.bareT = Math.max(0, (src.bareT || 0) - dt);
     if (src.sproutT > 0) {
       src.sproutT = Math.max(0, src.sproutT - dt);
       if (src.sproutT === 0) src.amt = 3;
@@ -404,7 +464,7 @@ function addWishDelivery(g, type, amount) {
 
 function deliverCarry(g, ant) {
   if (!ant.carry) return false;
-  const amount = Math.min(ant.load || 1, DOCK_CAP - dockTotal(g));
+  const amount = Math.min(ant.load || 1, dockFree(g, ant.carry));
   if (amount <= 0) return false;
   g.dock[ant.carry] += amount;
   g.stats.delivered += amount;
@@ -414,26 +474,21 @@ function deliverCarry(g, ant) {
   return true;
 }
 
-function pickSource(g) {
-  const live = g.edges
+// A trail keeps its forager. Nothing quietly reassigns ants toward whatever
+// the pantry is short of any more: what arrives at the dock is exactly the mix
+// Bloom routed, so a routing choice can finally be right or wrong.
+function trailStaffed(g, sourceId, exceptAnt) {
+  return g.ants.some(ant => ant !== exceptAnt && ant.side === 'out'
+    && ant.routeId === sourceId && ant.state !== 'plantGo');
+}
+
+function claimTrail(g, ant) {
+  const free = g.edges
     .map(e => sourceById(g, e.b))
-    .filter(s => s && s.amt > 0 && s.sproutT <= 0);
-  if (!live.length || dockTotal(g) >= DOCK_CAP) return null;
-  const wanted = resourceNeed(g);
-  const assigned = new Map();
-  for (const ant of g.ants) {
-    if (ant.side !== 'out' || !ant.routeId) continue;
-    if (!['routeOut', 'harvest', 'routeBack'].includes(ant.state)) continue;
-    assigned.set(ant.routeId, (assigned.get(ant.routeId) || 0) + 1);
-  }
-  live.sort((a, b) => {
-    const aScore = (assigned.get(a.id) || 0) * 100
-      - (sourceGood(a) === wanted ? 8 : 0) - a.amt / Math.max(1, a.max);
-    const bScore = (assigned.get(b.id) || 0) * 100
-      - (sourceGood(b) === wanted ? 8 : 0) - b.amt / Math.max(1, b.max);
-    return aScore - bScore;
-  });
-  return live[0];
+    .filter(src => src && !trailStaffed(g, src.id, ant));
+  if (!free.length) return null;
+  free.sort((a, b) => patchFill(b) - patchFill(a));
+  return free[0];
 }
 
 function outsideSpeed(g) {
@@ -446,20 +501,28 @@ function updateOutsideAnt(g, a, dt) {
   switch (a.state) {
     case 'idleOut': {
       if (season(g).name === 'Winter') { a.state = 'goingIn'; break; }
-      const src = pickSource(g);
-      if (src) {
-        a.routeId = src.id;
-        a.state = 'routeOut';
-      } else {
-        wanderOutside(a, dt);
+      // Stay with my own trail; only look for a new one if Bloom closed it.
+      let src = a.routeId && activeEdge(g, a.routeId) ? sourceById(g, a.routeId) : null;
+      if (!src) {
+        a.routeId = null;
+        src = claimTrail(g, a);
+        if (src) a.routeId = src.id;
       }
+      // A patch picked bare is a visible ask, not a loss: the forager waits by
+      // the dock until it comes back or Bloom moves it somewhere brimming.
+      if (src && src.amt > 0 && src.sproutT <= 0 && dockFree(g, sourceGood(src)) > 0) a.state = 'routeOut';
+      else wanderOutside(a, dt);
       break;
     }
     case 'routeOut': {
       const src = sourceById(g, a.routeId);
-      if (!src || season(g).name === 'Winter') { a.state = 'routeBack'; break; }
+      if (!src || !activeEdge(g, a.routeId) || season(g).name === 'Winter') {
+        a.routeId = null;
+        a.state = 'routeBack';
+        break;
+      }
       if (moveToward(a, src.x, src.y, outsideSpeed(g), dt, 4)) {
-        if (src.amt > 0) { a.timer = HARVEST_TIME; a.state = 'harvest'; }
+        if (src.amt > 0) { a.timer = harvestSeconds(src); a.state = 'harvest'; }
         else a.state = 'routeBack';
       }
       break;
@@ -469,8 +532,9 @@ function updateOutsideAnt(g, a, dt) {
       if (!src || src.amt <= 0 || season(g).name === 'Winter') { a.state = 'routeBack'; break; }
       a.timer -= dt;
       if (a.timer <= 0) {
-        const load = sourceFavored(g, src) ? Math.min(2, src.amt) : 1;
+        const load = harvestYield(g, src);
         src.amt -= load;
+        if (src.amt === 0) noteBarePatch(g, src);
         a.carry = sourceGood(src);
         a.load = load;
         a.state = 'routeBack';
@@ -480,18 +544,18 @@ function updateOutsideAnt(g, a, dt) {
     case 'routeBack':
     case 'goingIn': {
       if (moveToward(a, DOCK_POINT.x, DOCK_POINT.y, outsideSpeed(g) * 1.08, dt, 4)) {
-        if (a.carry && dockTotal(g) < DOCK_CAP) {
+        if (a.carry && dockFree(g, a.carry) > 0) {
           deliverCarry(g, a);
           const e = activeEdge(g, a.routeId);
           if (e) e.traffic = Math.min(1.4, (e.traffic || 0) + 0.3);
         }
-        a.routeId = null;
         if (a.state === 'goingIn' || season(g).name === 'Winter') {
+          a.routeId = null;
           a.side = 'in';
           a.x = ENTRANCE.c + 0.5;
           a.y = ENTRANCE.r + 0.5;
           goIdleIn(a);
-        } else if (dockTotal(g) >= DOCK_CAP) {
+        } else if (a.carry) {
           a.state = 'waitDock';
         } else {
           a.state = 'idleOut';
@@ -500,7 +564,7 @@ function updateOutsideAnt(g, a, dt) {
       break;
     }
     case 'waitDock': {
-      if (a.carry && dockTotal(g) < DOCK_CAP) {
+      if (a.carry && dockFree(g, a.carry) > 0) {
         deliverCarry(g, a);
       }
       if (!a.carry) a.state = season(g).name === 'Winter' ? 'goingIn' : 'idleOut';
@@ -811,7 +875,27 @@ function updateWeather(g) {
     && g.seasonT >= ev.t && g.seasonT < ev.t + ev.dur);
 }
 
-function wishOffer(type) { return { ...WISH_DEFS[type], target: { ...WISH_DEFS[type].target } }; }
+// A wish is the one moment the nest wants more than the meadow idly produces.
+// It grows with the colony, so answering it always means pointing a prepared,
+// well-rested meadow at one good for a season — never a formality.
+function wishTarget(g, def) {
+  const rooms = countKind(g, 'garden') + countKind(g, 'nursery');
+  const scale = Math.min(2.6, 1 + rooms * 0.22);
+  return {
+    nectar: Math.round(def.target.nectar * scale),
+    leaves: Math.round(def.target.leaves * scale),
+  };
+}
+
+function wishAsk(target) {
+  if (target.nectar && target.leaves) return `Bring ${target.nectar}🍯 and ${target.leaves}🍃`;
+  return target.nectar ? `Bring ${target.nectar} nectar` : `Bring ${target.leaves} leaves`;
+}
+
+function wishOffer(g, type) {
+  const target = wishTarget(g, WISH_DEFS[type]);
+  return { ...WISH_DEFS[type], target, ask: wishAsk(target) };
+}
 
 function beginWishChoice(g) {
   if (season(g).name === 'Winter') {
@@ -822,7 +906,7 @@ function beginWishChoice(g) {
   const pairs = [['brood', 'mulch'], ['brood', 'weave'], ['mulch', 'weave']];
   const pair = pairs[g.wish.round % pairs.length];
   g.wish.round++;
-  g.wish.offers = pair.map(wishOffer);
+  g.wish.offers = pair.map(type => wishOffer(g, type));
   g.wish.active = null;
   g.wish.clearT = 0;
   g.wish.choiceT = 0;
@@ -1081,6 +1165,7 @@ function publicState(g) {
     world: WORLD,
     gridDim: GRID,
     dockCap: DOCK_CAP,
+    dockLane: DOCK_LANE,
     ledgeCap: LEDGE_CAP,
     seasons: SEASONS.map(s => ({ name: s.name, len: s.len, events: s.events })),
     year: g.year,
@@ -1155,6 +1240,8 @@ function publicState(g) {
       favored: sourceFavored(g, s) ? 1 : 0,
       sprout: s.sproutT > 0 ? Math.ceil(s.sproutT) : 0,
       active: activeEdge(g, s.id) ? 1 : 0,
+      tier: patchTier(s),
+      yield: harvestYield(g, s),
     })),
     edges: g.edges.map(e => ({
       id: e.id,
@@ -1252,6 +1339,11 @@ module.exports = {
   pantryCaps,
   resourceNeed,
   sourceFavored,
+  pantryFree,
+  dockFree,
+  patchTier,
+  patchFill,
+  harvestYield,
   buildFrontier,
   frostRow,
   dampRow,

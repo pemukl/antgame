@@ -349,7 +349,11 @@ function updateBloomBar(s) {
     ? `<small>${wish.title} needs next</small><b>${need[0]} ${need[1]}</b>`
     : `<small>Burrow is hoping for</small><b>${need[0]} ${need[1]}</b>`;
   const nextIcon = { Spring: '❀', Summer: '☀', Autumn: '❧', Winter: '❄' }[s.nextSeason] || '·';
-  $('routeInfo').innerHTML = `<small>Foragers · next ${nextIcon} ${s.nextSeason}</small><b>${s.route.used} / ${s.route.cap}</b>`;
+  // Bloom plans against the meadow's shape, so the count of rested patches
+  // waiting in reserve belongs next to the count of committed foragers.
+  const ready = s.sources.filter(src => !src.active && src.tier === 'brimming').length;
+  $('routeInfo').innerHTML = `<small>Next ${nextIcon} ${s.nextSeason} · ${ready} brimming</small>`
+    + `<b>${s.route.used} / ${s.route.cap}</b>`;
   $('seedCount').textContent = unrooted === 0
     ? 'all 8 rooted'
     : (s.seeds.ledge > 0
@@ -498,9 +502,17 @@ function updatePrompt() {
   }
   let message = '';
   if (myRole === 'bloom') {
+    const tired = curr.sources.filter(src => src.active && (src.tier === 'thin' || src.tier === 'bare'));
+    const ready = curr.sources.filter(src => !src.active && src.tier === 'brimming');
     if (plantMode) message = 'Choose an existing patch to root forever';
     else if (curr.route.used === 0) message = 'Tap a patch to commit one forager';
-    else if (curr.route.used >= curr.route.cap) message = 'All foragers are committed · tap to reroute one';
+    else if (tired.length && ready.length) {
+      message = tired.length > 1
+        ? `${tired.length} trails are running thin · ${ready.length} rested patches are brimming`
+        : 'A trail is running thin · move that forager to a brimming patch';
+    } else if (curr.route.used >= curr.route.cap) {
+      message = 'All foragers are committed · tap to reroute one';
+    }
   } else if (curr.room.used < curr.room.cap) {
     message = `Place a ${tool} · neighbours make rooms faster`;
   }
@@ -525,7 +537,12 @@ const coachSteps = {
     {
       when: () => true,
       done: s => s.route.used > 0,
-      text: '<b>Tap a flower or leaf patch.</b> Follow the colony wish, but watch for glowing 2× patches too.',
+      text: '<b>Tap a flower or leaf patch.</b> A brimming patch carries ×2 a trip, and a glowing 2× window doubles that again.',
+    },
+    {
+      when: s => s.sources.some(src => src.active && src.tier !== 'brimming'),
+      done: s => s.sources.some(src => src.active && src.tier === 'thin'),
+      text: 'Patches only recover while <b>no forager is on them</b>. Work a patch while it is brimming, then let it breathe and lean on a rested one.',
     },
     {
       when: s => s.seeds.ledge > 0,
@@ -1060,10 +1077,21 @@ function drawSource(source, wanted, now) {
     return;
   }
 
+  // How full a patch is decides what a trip is worth, so fullness is drawn as
+  // a ring rather than hidden in a number: brimming reads gold from across the
+  // meadow, a tired patch reads pale.
+  drawFullnessRing(q.x, q.y, source);
+
+  const fill = source.amt / Math.max(1, source.max);
+  ctx.save();
+  ctx.globalAlpha = 0.45 + fill * 0.55;
   if (source.type === 'nectar') drawFlowerPatch(q.x, q.y, source, now);
   else drawLeafPatch(q.x, q.y, source);
+  ctx.restore();
 
-  const amountText = source.amt === 0 ? 'resting' : `${source.amt}${source.favored ? ' · 2×' : ''}`;
+  const amountText = source.amt === 0
+    ? (source.active ? 'picked bare' : 'resting')
+    : `${source.amt}/${source.max}`;
   drawSourceBadge(q.x, q.y + 31, amountText, source.active);
 
   const traitIcon = { spring: '❀', summer: '☀', autumn: '❧', rain: '☂', steady: '·' }[source.trait] || '·';
@@ -1073,17 +1101,51 @@ function drawSource(source, wanted, now) {
   ctx.font = '700 10px system-ui, sans-serif'; ctx.textAlign = 'center';
   ctx.fillText(source.favored ? '2×' : traitIcon, q.x - 18, q.y - 12.5);
 
-  if (hovered) {
-    const label = plantMode
-      ? (source.pl ? 'already rooted' : 'tap to root')
-      : (source.active ? 'bring forager home' : 'commit one forager');
-    drawSourceBadge(q.x, q.y - 31, label, true);
+  // The yield chip is the whole decision in one glyph: what one trip here
+  // carries right now, brimming and 2× windows already folded in.
+  if (source.yield >= 2 && !source.sprout) {
+    ctx.fillStyle = source.yield >= 4 ? '#ffe89a' : '#fff8cf';
+    ctx.beginPath(); ctx.arc(q.x + 17, q.y - 16, 8.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = source.yield >= 4 ? '#8a5f14' : '#597151';
+    ctx.font = '700 10px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(`×${source.yield}`, q.x + 17, q.y - 12.5);
   } else if (source.active) {
     ctx.fillStyle = '#fff8cf';
     ctx.beginPath(); ctx.arc(q.x + 17, q.y - 16, 8, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#597151'; ctx.font = '700 10px sans-serif'; ctx.textAlign = 'center';
     ctx.fillText('✓', q.x + 17, q.y - 12.5);
   }
+
+  if (hovered) {
+    const label = plantMode
+      ? (source.pl ? 'already rooted' : 'tap to root')
+      : (source.active
+        ? (source.tier === 'brimming' ? 'bring forager home' : 'let this patch breathe')
+        : `commit one forager · ${TIER_WORD[source.tier] || ''}`);
+    drawSourceBadge(q.x, q.y - 31, label, true);
+  }
+}
+
+const TIER_COLOR = {
+  brimming: '#f2d06b', steady: '#9fbd77', thin: '#cf9463', bare: '#9aa08f',
+};
+const TIER_WORD = {
+  brimming: 'brimming, ×2 a trip', steady: 'steady, ×1 a trip',
+  thin: 'thin and slow', bare: 'still resting',
+};
+
+function drawFullnessRing(x, y, source) {
+  const fill = source.amt / Math.max(1, source.max);
+  ctx.lineWidth = source.active ? 3.5 : 2.5;
+  ctx.strokeStyle = 'rgba(40,52,38,.18)';
+  ctx.beginPath(); ctx.arc(x, y, 25, 0, Math.PI * 2); ctx.stroke();
+  if (fill <= 0) return;
+  ctx.strokeStyle = TIER_COLOR[source.tier] || '#9fbd77';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(x, y, 25, -Math.PI / 2, -Math.PI / 2 + fill * Math.PI * 2);
+  ctx.stroke();
+  ctx.lineCap = 'butt';
 }
 
 function drawFlowerPatch(x, y, source, now) {
@@ -1171,15 +1233,18 @@ function drawMeadowDock(s, seasonName, now) {
     ctx.save(); ctx.translate(canvas.width - 12, q.y + 42); ctx.rotate(Math.PI / 2); ctx.fillText('HOME', 0, 0); ctx.restore();
   }
 
-  let index = 0;
-  for (const [type, color] of [['nectar', '#e7c55c'], ['leaves', '#648052']]) {
-    for (let i = 0; i < s.dock[type]; i++, index++) {
-      ctx.fillStyle = color;
-      const px = rotated ? 18 + Math.floor(index / 2) * 13 : canvas.width - 37 + (index % 2) * 15;
-      const py = rotated ? canvas.height - 37 + (index % 2) * 15 : q.y + 45 + Math.floor(index / 2) * 12;
-      ctx.beginPath(); ctx.arc(px, py, 4.5, 0, Math.PI * 2); ctx.fill();
+  // Each good waits in its own lane. A lane filling to the end is the clearest
+  // possible "stop routing this one" — and it never blocks the other good.
+  const lane = s.dockLane || 10;
+  [['nectar', '#e7c55c'], ['leaves', '#648052']].forEach(([type, color], slot) => {
+    for (let i = 0; i < lane; i++) {
+      const held = i < s.dock[type];
+      const px = rotated ? 18 + i * 13 : canvas.width - 37 + slot * 15;
+      const py = rotated ? canvas.height - 37 + slot * 15 : q.y + 45 + i * 12;
+      ctx.fillStyle = held ? color : 'rgba(255,248,221,.13)';
+      ctx.beginPath(); ctx.arc(px, py, held ? 4.5 : 2, 0, Math.PI * 2); ctx.fill();
     }
-  }
+  });
 
   for (let i = 0; i < s.seeds.ledge; i++) {
     ctx.font = '14px sans-serif'; ctx.textAlign = 'center';

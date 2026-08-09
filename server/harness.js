@@ -1,4 +1,4 @@
-// Headless balance harness for v18 "the working pantry".
+// Headless balance harness for v19 "the meadow breathes".
 // Usage: node harness.js [years] [runs] [mode]
 // mode: both (default) | lazybloom | lazyburrow
 
