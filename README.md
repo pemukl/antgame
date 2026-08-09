@@ -19,9 +19,14 @@ three patches are always breathing.
 So Bloom works a rotation: skim patches while they are brimming, move foragers
 on before they run thin, and keep rested patches in reserve for a colony wish
 or a rain window. A patch picked bare is never lost — its forager just waits by
-the dock until you move it. Rare root-seeds from Burrow permanently enlarge a
-chosen patch and speed its recovery, buying rotation slack that still matters
-once all eight are rooted.
+the dock until you move it. A forager that keeps the same patch learns the way and walks up to 40% faster,
+so staying put has a case too and every rotation is a judgement.
+
+Rare root-seeds from Burrow buy one of three things, which is Bloom's real
+build: **root** a patch to enlarge it, drop a **waystation** whose shuttle
+hauls ten goods at a time from the patches in its ring, or grow a **hedgerow**
+so its ring rests back far faster. Three works fit in a meadow, their rings
+overlap, and no two colonies look alike.
 
 **Burrow** places three kinds of chamber:
 
@@ -36,6 +41,10 @@ Production focus speeds its chosen rooms; pantry focus doubles carrying loads
 and makes haulers 45% faster, at the cost of slower rooms. Placement matters
 too: gardens strengthen neighbouring gardens, while nurseries thrive beside
 gardens and the warm hearth.
+
+Rooms work up to 50% faster when the ingredient they eat is plentiful, and
+goods delivered into a full pantry turn into root-seed progress rather than
+going to waste — so a generous meadow always buys something.
 
 The pantry has tight finite capacity; milestones add a little breathing room,
 but Larders are the main way to expand it. A shared supply strip keeps a

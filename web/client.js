@@ -16,7 +16,9 @@ let prev = null;
 let currAt = 0;
 let prevAt = 0;
 let tool = 'garden';
-let plantMode = false;
+// Bloom's seed can go three ways: root one patch, or build a work that changes
+// a whole neighbourhood. One tool at a time, cleared after every use.
+let seedTool = null;   // null | 'root' | 'waystation' | 'hedge'
 let portrait = false;
 let hoverWorld = null;
 let hoverCell = null;
@@ -192,12 +194,13 @@ $('copyBtn').onclick = async () => {
   }
 };
 
-$('plantBtn').onclick = () => {
-  plantMode = !plantMode;
-  $('plantBtn').classList.toggle('on', plantMode);
+const SEED_TOOLS = [['plantBtn', 'root'], ['wayBtn', 'waystation'], ['hedgeBtn', 'hedge']];
+function setSeedTool(tool) {
+  seedTool = seedTool === tool ? null : tool;
+  for (const [id, name] of SEED_TOOLS) $(id).classList.toggle('on', seedTool === name);
   updatePrompt();
-  snd.tap();
-};
+}
+for (const [id, name] of SEED_TOOLS) $(id).onclick = () => { setSeedTool(name); snd.tap(); };
 
 for (const button of document.querySelectorAll('.room-tool')) {
   button.onclick = () => {
@@ -397,10 +400,12 @@ function updateBloomBar(s) {
     : (s.seeds.ledge > 0
       ? `${s.seeds.ledge} ready`
       : `growing ${s.seedProgress.now}/${s.seedProgress.next}`);
+  const worksLeft = (s.worksCap || 0) - (s.works || []).length;
   $('plantBtn').disabled = s.seeds.ledge <= 0 || unrooted === 0;
-  if ($('plantBtn').disabled && plantMode) {
-    plantMode = false;
-    $('plantBtn').classList.remove('on');
+  $('wayBtn').disabled = s.seeds.ledge <= 0 || worksLeft <= 0;
+  $('hedgeBtn').disabled = s.seeds.ledge <= 0 || worksLeft <= 0;
+  for (const [id, name] of SEED_TOOLS) {
+    if ($(id).disabled && seedTool === name) setSeedTool(null);
   }
 }
 
@@ -542,7 +547,9 @@ function updatePrompt() {
   if (myRole === 'bloom') {
     const tired = curr.sources.filter(src => src.active && (src.tier === 'thin' || src.tier === 'bare'));
     const ready = curr.sources.filter(src => !src.active && src.tier === 'brimming');
-    if (plantMode) message = 'Choose an existing patch to root forever';
+    if (seedTool === 'root') message = 'Choose an existing patch to root forever';
+    else if (seedTool === 'waystation') message = 'Place a waystation between patches — its ring drops off close to home';
+    else if (seedTool === 'hedge') message = 'Place a hedgerow — patches inside its ring rest back far faster';
     else if (curr.route.used === 0) message = 'Tap a patch to commit one forager';
     else if (tired.length && ready.length) {
       message = tired.length > 1
@@ -757,7 +764,18 @@ function handleBloomTap(event) {
   const world = worldXY(event);
   const screen = canvasXY(event);
   const source = nearestSource(curr, world.x, world.y, 38);
-  if (plantMode) {
+
+  // Works are placed on open ground between the patches, so they take the tap
+  // wherever it lands rather than snapping to the nearest patch.
+  if (seedTool === 'waystation' || seedTool === 'hedge') {
+    cmd({ type: 'work', kind: seedTool, x: Math.round(world.x), y: Math.round(world.y) });
+    puff(screen.x, screen.y, seedTool === 'hedge' ? '#7d9a63' : '#c9a06a', 13);
+    snd.plant();
+    setSeedTool(null);
+    return;
+  }
+
+  if (seedTool === 'root') {
     if (!source || source.pl) {
       if (source && source.pl) floatText(screen.x, screen.y - 15, 'already rooted');
       else floatText(screen.x, screen.y - 15, 'choose a patch');
@@ -768,8 +786,7 @@ function handleBloomTap(event) {
     puff(screen.x, screen.y, '#e1c367', 13);
     floatText(screen.x, screen.y - 15, 'deep roots');
     snd.plant();
-    plantMode = false;
-    $('plantBtn').classList.remove('on');
+    setSeedTool(null);
     return;
   }
   if (!source) return;
@@ -934,12 +951,15 @@ function drawBloom(s, now) {
   drawMeadowGround(seasonName, now);
   drawMeadowMotes(seasonName, now);
 
+  drawWorks(s, now);
+
   for (const edge of s.edges) {
     const source = s.sources.find(item => item.id === edge.b);
     if (source) drawScentTrail(source, edge, seasonName, now);
   }
 
-  if (plantMode) drawPlantingGuide(s, now);
+  if (seedTool === 'root') drawPlantingGuide(s, now);
+  if (seedTool === 'waystation' || seedTool === 'hedge') drawWorkGuide(s, now);
 
   const wanted = s.need;
   for (const source of s.sources) {
@@ -1047,9 +1067,12 @@ function pathCurve(curve) {
 function drawScentTrail(source, edge, seasonName, now) {
   const curve = trailCurve(source);
   const activity = Math.min(1, edge.traffic || 0);
+  // A forager that has kept this patch has worn the path in: the longer it
+  // stays, the deeper and surer the trail looks.
+  const known = (source.fam || 0) / 4;
   ctx.lineCap = 'round';
   ctx.strokeStyle = seasonName === 'Winter' ? 'rgba(103,89,116,.34)' : `rgba(102,72,118,${.5 + activity * .25})`;
-  ctx.lineWidth = 5 + activity * 2;
+  ctx.lineWidth = 5 + activity * 2 + known * 3;
   pathCurve(curve);
   ctx.stroke();
 
@@ -1061,6 +1084,86 @@ function drawScentTrail(source, edge, seasonName, now) {
   pathCurve(curve);
   ctx.stroke();
   ctx.restore();
+}
+
+// Meadow works are Bloom's build: a ring showing exactly which patches they
+// touch, so placement is judged by eye before the seed is spent.
+function drawWorks(s, now) {
+  for (const work of s.works || []) {
+    const q = P(work.x, work.y);
+    const ring = P(work.x + work.r, work.y);
+    const radius = Math.abs(ring.x - q.x);
+    const hedge = work.kind === 'hedge';
+
+    ctx.fillStyle = hedge ? 'rgba(112,148,88,.07)' : 'rgba(198,158,102,.07)';
+    ctx.beginPath(); ctx.arc(q.x, q.y, radius, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = hedge ? 'rgba(120,158,94,.34)' : 'rgba(198,158,102,.36)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([5, 7]);
+    ctx.beginPath(); ctx.arc(q.x, q.y, radius, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (hedge) drawHedgeMark(q.x, q.y);
+    else drawWaystationMark(q.x, q.y, work, now);
+  }
+}
+
+function drawHedgeMark(x, y) {
+  for (let i = 0; i < 5; i++) {
+    const ox = (i - 2) * 9;
+    ctx.fillStyle = ['#4f6f42', '#5f8250', '#6d8f59'][i % 3];
+    ctx.beginPath();
+    ctx.ellipse(x + ox, y + Math.abs(i - 2) * 1.5, 6, 9 - Math.abs(i - 2), 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.strokeStyle = 'rgba(58,74,44,.4)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x - 22, y + 9); ctx.lineTo(x + 22, y + 9); ctx.stroke();
+}
+
+function drawWaystationMark(x, y, work, now) {
+  ctx.fillStyle = 'rgba(67,45,31,.2)';
+  ctx.beginPath(); ctx.ellipse(x + 1, y + 8, 16, 7, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#8a6547';
+  roundRect(x - 15, y - 9, 30, 17, 5); ctx.fill();
+  ctx.fillStyle = '#2f2118';
+  ctx.beginPath(); ctx.ellipse(x, y, 8, 6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = `rgba(244,221,144,${.22 + .16 * Math.sin(now / 500)})`;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.arc(x, y, 20, 0, Math.PI * 2); ctx.stroke();
+  // Goods waiting for the shuttle, so a backed-up station is obvious.
+  for (let i = 0; i < (work.cap || 0); i++) {
+    const held = i < work.held;
+    ctx.fillStyle = held ? '#e7c55c' : 'rgba(255,248,221,.16)';
+    ctx.beginPath(); ctx.arc(x - 16 + i * 4.6, y + 15, held ? 2.6 : 1.3, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function drawWorkGuide(s, now) {
+  if (!hoverWorld) return;
+  const pulse = .5 + .5 * Math.sin(now / 260);
+  const q = P(hoverWorld.x, hoverWorld.y);
+  const ring = P(hoverWorld.x + (s.workRadius || 190), hoverWorld.y);
+  const radius = Math.abs(ring.x - q.x);
+  const hedge = seedTool === 'hedge';
+  const covered = s.sources.filter(src =>
+    Math.hypot(src.x - hoverWorld.x, src.y - hoverWorld.y) <= (s.workRadius || 190));
+
+  ctx.fillStyle = hedge ? `rgba(112,148,88,${.05 + pulse * .06})` : `rgba(198,158,102,${.05 + pulse * .06})`;
+  ctx.beginPath(); ctx.arc(q.x, q.y, radius, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = hedge ? 'rgba(126,168,96,.85)' : 'rgba(210,168,106,.85)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6, 6]);
+  ctx.beginPath(); ctx.arc(q.x, q.y, radius, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+
+  for (const src of covered) {
+    const p = P(src.x, src.y);
+    ctx.strokeStyle = 'rgba(255,250,214,.9)'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 28, 0, Math.PI * 2); ctx.stroke();
+  }
+  drawSourceBadge(q.x, q.y - 30,
+    covered.length ? `covers ${covered.length} ${covered.length === 1 ? 'patch' : 'patches'}` : 'covers nothing yet',
+    true);
 }
 
 function drawPlantingGuide(s, now) {
@@ -1155,7 +1258,7 @@ function drawSource(source, wanted, now) {
   }
 
   if (hovered) {
-    const label = plantMode
+    const label = seedTool === 'root'
       ? (source.pl ? 'already rooted' : 'tap to root')
       : (source.active
         ? (source.tier === 'brimming' ? 'bring forager home' : 'let this patch breathe')
@@ -1296,6 +1399,11 @@ function drawOutsideAnts(s) {
     if (ant.s !== 1) continue;
     const q = P(ant.x, ant.y);
     drawAnt(q.x, q.y, ant.c, 1);
+  }
+  // Waystation shuttles are not colony ants — they belong to the work.
+  for (const runner of s.runners || []) {
+    const q = P(runner.x, runner.y);
+    drawAnt(q.x, q.y, runner.c, 1);
   }
 }
 

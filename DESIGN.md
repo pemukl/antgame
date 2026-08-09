@@ -1,4 +1,4 @@
-# Bloom & Burrow — “the meadow breathes”
+# Bloom & Burrow — “Bloom builds too”
 
 ## Promise
 
@@ -24,7 +24,8 @@ disaster or repeatedly clicking finished work.
 - Burrow’s current ingredient request is always visible.
 - The route meter names the next season and counts the brimming patches held
   in reserve, so Bloom can position for a window before it opens.
-- Spend a rare root-seed to permanently improve one of eight fixed patches.
+- Spend a rare root-seed on one of three things: root a single patch, or build
+  a **waystation** or **hedgerow** among them.
 - Read patch affinities: Spring, Summer, Autumn, and rain double a patch’s
   yield while draining it twice as fast.
 
@@ -42,6 +43,20 @@ forager simply waits by the dock, which is the game asking for one small
 decision. A rooted patch holds more and recovers faster, so root-seeds buy
 rotation slack rather than a one-off bonus, and the meadow stays worth reading
 long after all eight are rooted.
+
+**Bloom builds too.** Up to three meadow works stand between the fixed patches,
+each with a visible ring naming exactly which patches it touches. A waystation
+takes deliveries from the patches in its ring and sends one shuttle down the
+long walk with ten goods at a time, which reclaims the far corners of the map.
+A hedgerow shelters its ring so those patches rest back roughly 40% faster.
+Works cost the same seeds as rooting, so every seed is a real fork: strengthen
+one patch, or change a whole neighbourhood. Overlapping rings are the point,
+and no two colonies end up with the same meadow.
+
+**Foragers learn their way.** A forager that keeps the same patch walks it
+quicker every trip, up to 40% faster, and moving it starts that over. Rotation
+finally has something to trade against — and because the gain is in walking
+time, distant patches reward commitment most while near ones reward rotation.
 
 Bloom’s pleasure is a stable living map: trails pulse, ants carry visible
 goods, fullness rings shift from gold to pale and back, and a few favourite
@@ -70,6 +85,12 @@ Focused rooms run quickly; unfocused rooms keep a soft background pace.
 Gardens gain 10% per adjacent garden, up to 30%. Nurseries gain 18% per
 adjacent garden plus 15% beside the hearth, up to 50%. This turns the burrow
 into a small layout puzzle without making any individual room a chore.
+
+**A well-stocked larder makes the nest hum.** Every room works up to 50% faster
+when the raw good it eats is plentiful, so a generous meadow speeds the colony
+instead of merely topping off a cap. Goods that arrive with the pantry already
+full are not wasted either — they become root-seed progress, the one sink that
+never fills, so Bloom's surplus always buys a better meadow.
 
 Gardens consume one leaf and produce fungus. Their shared harvest progress
 eventually produces a root-seed that an indoor worker visibly carries upward.

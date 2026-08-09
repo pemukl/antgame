@@ -50,8 +50,13 @@
       </div>
       <div id="needInfo" class="task-card"><small>Burrow is hoping for</small><b>🍃 leaves</b></div>
       <div id="routeInfo" class="meter-card"><small>Scent trails</small><b>0 / 3</b></div>
-      <button id="plantBtn" class="primary-action"><span>🌰</span><span>Root a patch<small id="seedCount">1 ready</small></span></button>
-      <p class="role-hint"><b>Five foragers, eight patches.</b> Reroute around wishes, regrowth, seasons, and rain.</p>
+      <div class="seed-tools" role="group" aria-label="Spend a root-seed">
+        <button id="plantBtn" class="seed-tool" data-tool="root"><span>🌰</span><b>Root</b><small>one patch</small></button>
+        <button id="wayBtn" class="seed-tool" data-tool="waystation"><span>⌂</span><b>Waystation</b><small>short drop-off</small></button>
+        <button id="hedgeBtn" class="seed-tool" data-tool="hedge"><span>❦</span><b>Hedgerow</b><small>faster rest</small></button>
+        <span id="seedCount" class="seed-count">1 ready</span>
+      </div>
+      <p class="role-hint"><b>Five foragers, eight patches.</b> Skim them brimming, then let them breathe.</p>
     </section>
 
     <section id="burrowBar" class="rolebar burrow-bar hidden" aria-label="Burrow controls">

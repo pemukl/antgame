@@ -17,6 +17,9 @@ const {
   dockFree,
   patchFill,
   harvestYield,
+  placeWorkProblem,
+  workRadius,
+  worksCap,
   GRID,
 } = require('./game');
 
@@ -32,7 +35,46 @@ function newBotState() {
 
 function hasActiveRoute(g, id) { return g.edges.some(e => e.b === id); }
 
+// A seed can strengthen one patch or build a work that changes a whole
+// neighbourhood. The bot builds while good ground is left, then roots.
+function bestWorkSpot(g) {
+  const spots = [];
+  for (let i = 0; i < g.sources.length; i++) {
+    for (let j = i + 1; j < g.sources.length; j++) {
+      const a = g.sources[i], b = g.sources[j];
+      spots.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+      for (let k = j + 1; k < g.sources.length; k++) {
+        const c = g.sources[k];
+        spots.push({ x: (a.x + b.x + c.x) / 3, y: (a.y + b.y + c.y) / 3 });
+      }
+    }
+  }
+  let best = null;
+  for (const spot of spots) {
+    if (placeWorkProblem(g, 'waystation', spot.x, spot.y)) continue;
+    const covered = g.sources.filter(src => Math.hypot(src.x - spot.x, src.y - spot.y) <= workRadius());
+    if (covered.length < 2) continue;
+    // A waystation is worth most over patches that are a long walk from the
+    // dock; a hedgerow over the patches the pantry leans on hardest.
+    const walk = covered.reduce((sum, src) => sum + Math.hypot(975 - src.x, 310 - src.y), 0) / covered.length;
+    const score = covered.length * 60 + walk;
+    if (!best || score > best.score) best = { ...spot, score, covered: covered.length, walk };
+  }
+  return best;
+}
+
 function meadowAct(g, st) {
+  if (g.ledge > 0) {
+    const spot = bestWorkSpot(g);
+    // Build first while the meadow has open ground: works help every patch
+    // they cover, where a root only ever helps one.
+    if (spot && g.works.length < worksCap()) {
+      const kind = spot.walk > 520 ? 'waystation' : 'hedge';
+      command(g, 'bloom', { type: 'work', kind, x: Math.round(spot.x), y: Math.round(spot.y) });
+      return;
+    }
+  }
+
   if (g.ledge > 0) {
     const wanted = resourceNeed(g);
     const patch = g.sources

@@ -32,9 +32,20 @@ const HARVEST_TIME = 0.9;
 const BUILD_TIME = 2.8;
 const HAUL_LOAD = 2;
 
-const GARDEN_TIME = 30;
-const NURSERY_TIME = 65;
+const GARDEN_TIME = 43;
+const NURSERY_TIME = 95;
 const ROOT_BONUS = 6;
+
+// A well-stocked larder makes the nest hum. Each room works faster when the
+// raw good Bloom routes for it is plentiful, so a generous meadow speeds the
+// colony up instead of just topping a cap off. Without this the colony is
+// purely demand-bound — every extra good Bloom carries home is thrown away,
+// and no amount of clever routing can change the outcome.
+const WELL_FED = 0.5;
+
+// Goods delivered into an already-full pantry become root-seed progress
+// instead of evaporating, so Bloom's surplus always buys something.
+const SURPLUS_PER_SEED = 3;
 
 // The meadow breathes. A patch only truly recovers while no forager is
 // committed to it, and how full it is decides how much each trip carries.
@@ -45,6 +56,24 @@ const WORKED_REST_MULT = 10;   // a worked patch only trickles; resting is how a
 const BRIMMING = 0.5;          // fullness at or above this carries double
 const THIN = 0.2;              // below this the harvest itself gets slow
 const THIN_HARVEST = 1.9;
+
+// Bloom builds too. Meadow works are Bloom's half of the layout puzzle: a few
+// permanent structures placed between the fixed patches, paid for with the
+// same rare root-seeds, so every seed asks "strengthen one patch, or change a
+// whole neighbourhood?" Overlapping rings are the point.
+const WORK_RADIUS = 190;
+const WORKS_CAP = 3;
+const WORK_GAP = 150;          // works must stand this far apart
+const WAY_CAP = 12;            // goods a waystation holds before it backs up
+const RUNNER_LOAD = 10;        // one batched shuttle trip beats ten long walks
+const RUNNER_SPEED = 128;
+const HEDGE_REST = 0.6;        // patches inside a hedgerow recover this much faster
+
+// A forager that keeps the same patch learns the way: the walk gets quicker
+// every trip, and moving it starts that over. Rotation now has something to
+// trade against, and distant patches reward commitment most.
+const FAMILIAR_STEP = 0.1;
+const FAMILIAR_MAX = 4;
 
 const SEASONS = [
   { name: 'Spring', len: 52, events: [{ t: 14, dur: 6, kind: 'rain' }] },
@@ -75,6 +104,7 @@ let TOAST_SEQ = 1;
 let SOURCE_SEQ = 1;
 let EDGE_SEQ = 1;
 let CARD_SEQ = 1;
+let WORK_SEQ = 1;
 
 // ---------- construction ----------
 function blankCell() {
@@ -102,6 +132,7 @@ function createGame() {
     ants: [],
     sources: [],
     edges: [],                  // every edge is one direct, player-opened route
+    works: [],                  // Bloom's placed meadow structures
     parent: { 0: null },        // retained as a useful public/debug shape
     builds: [],
     toasts: [],
@@ -111,6 +142,7 @@ function createGame() {
     seedStore: 0,
     ledge: 1,
     seedAcc: 0,
+    surplusAcc: 0,
     focus: 'garden',
     broodOpen: true,
     wish: { round: 0, offers: [], active: null, clearT: 0, choiceT: 0 },
@@ -150,9 +182,9 @@ function createGame() {
   // Drop players into a colony already mid-breath: the first mushroom and
   // first hatch arrive quickly enough to reveal the loop before any waiting.
   g.grid[3][3].active = true;
-  g.grid[3][3].progress = 14;
+  g.grid[3][3].progress = 20;
   g.grid[3][5].active = true;
-  g.grid[3][5].progress = 39;
+  g.grid[3][5].progress = 68;
   g.store.leaves--;
   g.store.nectar -= 2;
   g.store.fungus--;
@@ -190,7 +222,7 @@ function newAnt(side) {
       side, state: 'idleOut',
       x: DOCK_POINT.x - 35 - Math.random() * 35,
       y: DOCK_POINT.y + (Math.random() - 0.5) * 55,
-      path: [], carry: null, load: 0, routeId: null, timer: 0,
+      path: [], carry: null, load: 0, routeId: null, timer: 0, fam: 0, dropId: null,
       wx: 0, wy: 0, wt: 0, build: null,
     };
   }
@@ -198,7 +230,7 @@ function newAnt(side) {
     side, state: 'idleIn',
     x: 3.4 + Math.random() * 1.2,
     y: 1.8 + Math.random() * 1.2,
-    path: [], carry: null, load: 0, routeId: null, timer: 0,
+    path: [], carry: null, load: 0, routeId: null, timer: 0, fam: 0, dropId: null,
     wx: 0, wy: 0, wt: 0, build: null,
   };
 }
@@ -344,6 +376,117 @@ function rebuildParent(g) {
   for (const e of g.edges) g.parent[e.b] = 0;
 }
 
+// ---------- meadow works ----------
+function span(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+function workCovers(work, point) { return span(work, point) <= WORK_RADIUS; }
+function wayTotal(work) { return work.store.nectar + work.store.leaves; }
+
+function hedged(g, src) {
+  return g.works.some(w => w.kind === 'hedge' && workCovers(w, src));
+}
+
+// A waystation only takes deliveries from the patches inside its ring, and
+// only while it has room — a backed-up station sends foragers the long way
+// round rather than stalling them.
+function stationFor(g, src) {
+  return g.works.find(w => w.kind === 'waystation'
+    && workCovers(w, src) && wayTotal(w) < WAY_CAP) || null;
+}
+
+function workById(g, id) { return g.works.find(w => w.id === id) || null; }
+function workRadius() { return WORK_RADIUS; }
+function worksCap() { return WORKS_CAP; }
+
+// Where this forager is currently walking its load: its station if one covers
+// the patch it works, otherwise the dock.
+function dropPoint(g, a) {
+  const work = a.dropId ? workById(g, a.dropId) : null;
+  return work || DOCK_POINT;
+}
+
+function placeWorkProblem(g, kind, x, y) {
+  if (!['waystation', 'hedge'].includes(kind)) return 'That is not something Bloom can build.';
+  if (g.works.length >= WORKS_CAP) {
+    return `The meadow holds ${WORKS_CAP} works. This one is already as tended as it gets.`;
+  }
+  if (x < 60 || y < 45 || x > WORLD.w - 90 || y > WORLD.h - 45) {
+    return 'Too close to the edge of the meadow.';
+  }
+  if (span({ x, y }, DOCK_POINT) < 120) return 'The dock already gathers everything here.';
+  if (g.sources.some(src => span(src, { x, y }) < 36)) return 'That spot belongs to a patch.';
+  if (g.works.some(w => span(w, { x, y }) < WORK_GAP)) {
+    return 'Too close to another work — spread them over different patches.';
+  }
+  return null;
+}
+
+function addWork(g, kind, x, y) {
+  const work = {
+    id: WORK_SEQ++,
+    kind,
+    x: Math.round(x),
+    y: Math.round(y),
+    store: { nectar: 0, leaves: 0 },
+    runner: kind === 'waystation'
+      ? { x, y, state: 'wait', carry: { nectar: 0, leaves: 0 }, timer: 0 }
+      : null,
+  };
+  g.works.push(work);
+  return work;
+}
+
+// The shuttle is the whole point of a waystation: foragers make short hops to
+// the station, and one runner batches six goods down the long walk to the dock.
+function updateWorks(g, dt) {
+  for (const work of g.works) {
+    const runner = work.runner;
+    if (!runner) continue;
+    switch (runner.state) {
+      case 'wait': {
+        runner.timer += dt;
+        const held = wayTotal(work);
+        if (!held || (held < RUNNER_LOAD && runner.timer < 5)) break;
+        let room = RUNNER_LOAD;
+        for (const good of ['nectar', 'leaves']) {
+          const take = Math.min(room, work.store[good]);
+          work.store[good] -= take;
+          runner.carry[good] = take;
+          room -= take;
+        }
+        runner.timer = 0;
+        runner.state = 'toDock';
+        break;
+      }
+      case 'toDock': {
+        if (moveToward(runner, DOCK_POINT.x, DOCK_POINT.y, RUNNER_SPEED, dt, 4)) runner.state = 'unload';
+        break;
+      }
+      case 'unload': {
+        for (const good of ['nectar', 'leaves']) {
+          const drop = Math.min(runner.carry[good], dockFree(g, good));
+          if (!drop) continue;
+          g.dock[good] += drop;
+          runner.carry[good] -= drop;
+          g.stats.delivered += drop;
+          noteSurplus(g, good, drop);
+          addWishDelivery(g, good, drop);
+        }
+        if (runner.carry.nectar + runner.carry.leaves === 0) runner.state = 'home';
+        break;
+      }
+      case 'home': {
+        if (moveToward(runner, work.x, work.y, RUNNER_SPEED, dt, 4)) {
+          runner.state = 'wait';
+          runner.timer = 0;
+        }
+        break;
+      }
+      default:
+        runner.state = 'wait';
+    }
+  }
+}
+
 // ---------- meadow ----------
 function addPatch(g, type, x, y, max, planted, trait) {
   const src = {
@@ -406,6 +549,7 @@ function sourceRegrowSeconds(g, src) {
   if (sn === 'Summer') full *= 0.9;
   if (sn === 'Winter') full *= 1.3;
   if (src.planted) full *= 0.7;
+  if (hedged(g, src)) full *= HEDGE_REST;
   const per = full / Math.max(1, src.max);
   return activeEdge(g, src.id) ? per * WORKED_REST_MULT : per;
 }
@@ -462,12 +606,26 @@ function addWishDelivery(g, type, amount) {
   if (done) completeWish(g);
 }
 
+// Goods that arrive with the pantry already brimming are not wasted: the
+// colony carries the excess back out as seed stock. This is the one sink that
+// never fills, so a Bloom who out-supplies the nest is rewarded with a meadow
+// that improves faster — surplus routing funds rooting and new works.
+function noteSurplus(g, good, amount) {
+  if (amount <= 0 || pantryFree(g, good) > 0 || meadowDone(g)) return;
+  g.surplusAcc = (g.surplusAcc || 0) + amount;
+  while (g.surplusAcc >= SURPLUS_PER_SEED) {
+    g.surplusAcc -= SURPLUS_PER_SEED;
+    addSeedProgress(g);
+  }
+}
+
 function deliverCarry(g, ant) {
   if (!ant.carry) return false;
   const amount = Math.min(ant.load || 1, dockFree(g, ant.carry));
   if (amount <= 0) return false;
   g.dock[ant.carry] += amount;
   g.stats.delivered += amount;
+  noteSurplus(g, ant.carry, amount);
   addWishDelivery(g, ant.carry, amount);
   ant.load = Math.max(0, (ant.load || 1) - amount);
   if (ant.load === 0) ant.carry = null;
@@ -497,6 +655,11 @@ function outsideSpeed(g) {
   return ANT_SPEED_OUT * seasonal * (g.raining ? 0.86 : 1);
 }
 
+// A forager that has kept the same patch knows the way by heart.
+function antSpeed(g, a) {
+  return outsideSpeed(g) * (1 + Math.min(FAMILIAR_MAX, a.fam || 0) * FAMILIAR_STEP);
+}
+
 function updateOutsideAnt(g, a, dt) {
   switch (a.state) {
     case 'idleOut': {
@@ -504,13 +667,17 @@ function updateOutsideAnt(g, a, dt) {
       // Stay with my own trail; only look for a new one if Bloom closed it.
       let src = a.routeId && activeEdge(g, a.routeId) ? sourceById(g, a.routeId) : null;
       if (!src) {
+        // Moving a forager costs it everything it had learned about the walk.
+        if (a.fam) a.fam = 0;
         a.routeId = null;
         src = claimTrail(g, a);
         if (src) a.routeId = src.id;
       }
       // A patch picked bare is a visible ask, not a loss: the forager waits by
       // the dock until it comes back or Bloom moves it somewhere brimming.
-      if (src && src.amt > 0 && src.sproutT <= 0 && dockFree(g, sourceGood(src)) > 0) a.state = 'routeOut';
+      const somewhereToPut = src
+        && (stationFor(g, src) !== null || dockFree(g, sourceGood(src)) > 0);
+      if (src && src.amt > 0 && src.sproutT <= 0 && somewhereToPut) a.state = 'routeOut';
       else wanderOutside(a, dt);
       break;
     }
@@ -521,7 +688,7 @@ function updateOutsideAnt(g, a, dt) {
         a.state = 'routeBack';
         break;
       }
-      if (moveToward(a, src.x, src.y, outsideSpeed(g), dt, 4)) {
+      if (moveToward(a, src.x, src.y, antSpeed(g, a), dt, 4)) {
         if (src.amt > 0) { a.timer = harvestSeconds(src); a.state = 'harvest'; }
         else a.state = 'routeBack';
       }
@@ -537,29 +704,56 @@ function updateOutsideAnt(g, a, dt) {
         if (src.amt === 0) noteBarePatch(g, src);
         a.carry = sourceGood(src);
         a.load = load;
+        // Pick the drop now and keep it for the whole walk, so a station
+        // filling up mid-stride cannot make a forager change its mind.
+        const station = stationFor(g, src);
+        a.dropId = station ? station.id : null;
         a.state = 'routeBack';
       }
       break;
     }
-    case 'routeBack':
+    case 'routeBack': {
+      const drop = dropPoint(g, a);
+      if (!moveToward(a, drop.x, drop.y, antSpeed(g, a) * 1.08, dt, 4)) break;
+      const work = a.dropId ? workById(g, a.dropId) : null;
+      if (a.carry && work) {
+        // Short hop to the station; the runner takes it the rest of the way.
+        const room = Math.max(0, WAY_CAP - wayTotal(work));
+        const drops = Math.min(a.load || 1, room);
+        if (drops > 0) {
+          work.store[a.carry] += drops;
+          a.load -= drops;
+          if (a.load === 0) a.carry = null;
+        }
+        if (a.carry) {
+          // Station backed up while we walked: carry on to the dock rather
+          // than stand here holding it.
+          a.dropId = null;
+          break;
+        }
+      } else if (a.carry && dockFree(g, a.carry) > 0) {
+        deliverCarry(g, a);
+      }
+      if (!a.carry) {
+        a.fam = Math.min(FAMILIAR_MAX, (a.fam || 0) + 1);
+        const e = activeEdge(g, a.routeId);
+        if (e) e.traffic = Math.min(1.4, (e.traffic || 0) + 0.3);
+      }
+      a.dropId = null;
+      if (season(g).name === 'Winter') { a.state = 'goingIn'; break; }
+      a.state = a.carry ? 'waitDock' : 'idleOut';
+      break;
+    }
     case 'goingIn': {
-      if (moveToward(a, DOCK_POINT.x, DOCK_POINT.y, outsideSpeed(g) * 1.08, dt, 4)) {
-        if (a.carry && dockFree(g, a.carry) > 0) {
-          deliverCarry(g, a);
-          const e = activeEdge(g, a.routeId);
-          if (e) e.traffic = Math.min(1.4, (e.traffic || 0) + 0.3);
-        }
-        if (a.state === 'goingIn' || season(g).name === 'Winter') {
-          a.routeId = null;
-          a.side = 'in';
-          a.x = ENTRANCE.c + 0.5;
-          a.y = ENTRANCE.r + 0.5;
-          goIdleIn(a);
-        } else if (a.carry) {
-          a.state = 'waitDock';
-        } else {
-          a.state = 'idleOut';
-        }
+      if (moveToward(a, DOCK_POINT.x, DOCK_POINT.y, antSpeed(g, a) * 1.08, dt, 4)) {
+        if (a.carry && dockFree(g, a.carry) > 0) deliverCarry(g, a);
+        a.routeId = null;
+        a.fam = 0;
+        a.dropId = null;
+        a.side = 'in';
+        a.x = ENTRANCE.c + 0.5;
+        a.y = ENTRANCE.r + 0.5;
+        goIdleIn(a);
       }
       break;
     }
@@ -623,10 +817,21 @@ function roomBonus(g, cell, c, r) {
   return Math.min(0.5, gardens * 0.18 + (byHearth ? 0.15 : 0));
 }
 
+// How well supplied this room's own raw ingredient is, 0..1. Gardens eat
+// leaves, nurseries drink nectar — so this is the dial Bloom turns.
+function wellStocked(g, kind) {
+  const caps = pantryCaps(g);
+  const share = kind === 'garden'
+    ? g.store.leaves / Math.max(1, caps.leaves)
+    : g.store.nectar / Math.max(1, caps.nectar);
+  return clamp(share, 0, 1);
+}
+
 function roomPace(g, cell, c, r) {
   if (cell.kind === 'larder') return 0;
   const focus = g.focus === cell.kind ? 1.4 : (g.focus === 'pantry' ? 0.82 : 0.72);
-  return insidePace(g) * focus * (1 + roomBonus(g, cell, c, r));
+  const fed = 1 + WELL_FED * wellStocked(g, cell.kind);
+  return insidePace(g) * focus * fed * (1 + roomBonus(g, cell, c, r));
 }
 
 function haulLoad(g) { return g.focus === 'pantry' ? 4 : HAUL_LOAD; }
@@ -649,10 +854,16 @@ function canHaul(g) {
     || (g.dock.leaves > 0 && pantryFree(g, 'leaves') > 0);
 }
 
-function seedThreshold(g) { return 6 + g.stats.flowersPlanted * 2; }
+// Seeds now buy two different things, so the meadow counts as finished only
+// when every patch is rooted and every work is standing.
+function meadowWorks(g) { return g.stats.flowersPlanted + g.works.length; }
+function meadowDone(g) {
+  return g.sources.every(source => source.planted) && g.works.length >= WORKS_CAP;
+}
+function seedThreshold(g) { return 6 + meadowWorks(g) * 2; }
 
 function addSeedProgress(g) {
-  if (g.sources.every(source => source.planted)) return;
+  if (meadowDone(g)) return;
   if (g.seedStore + g.ledge >= LEDGE_CAP) return;
   g.seedAcc++;
   const needed = seedThreshold(g);
@@ -986,6 +1197,7 @@ function tick(g, dt) {
   updateWeather(g);
   updateWish(g, dt);
   updateSources(g, dt);
+  updateWorks(g, dt);
 
   for (const e of g.edges) e.traffic = Math.max(0, (e.traffic || 0) - dt * 0.08);
 
@@ -1051,6 +1263,28 @@ function command(g, role, cmd) {
     if (cmd.type === 'erase') {
       const i = g.edges.findIndex(e => e.id === (cmd.id | 0));
       if (i >= 0) { g.edges.splice(i, 1); rebuildParent(g); }
+      return;
+    }
+
+    // A seed spent on a work changes a whole neighbourhood instead of one
+    // patch — the same currency, two very different meadows.
+    if (cmd.type === 'work') {
+      if (g.ledge <= 0) {
+        toast(g, 'No root-seed is waiting yet — Burrow gardens are slowly shaping one.', true, 'bloom');
+        return;
+      }
+      const kind = cmd.kind === 'hedge' ? 'hedge' : 'waystation';
+      const x = +cmd.x, y = +cmd.y;
+      if (!isFinite(x) || !isFinite(y)) return;
+      const problem = placeWorkProblem(g, kind, x, y);
+      if (problem) { toast(g, problem, true, 'bloom'); return; }
+      g.ledge--;
+      const work = addWork(g, kind, x, y);
+      const covered = g.sources.filter(src => workCovers(work, src)).length;
+      toast(g, kind === 'waystation'
+        ? `A waystation stands in the meadow — ${covered} patches now drop off close to home.`
+        : `A hedgerow shelters ${covered} patches — they will rest back much faster.`,
+      false, 'bloom');
       return;
     }
 
@@ -1190,6 +1424,19 @@ function publicState(g) {
     demand: demandForecast(g),
     dock: { ...g.dock },
     seeds: { store: g.seedStore, ledge: g.ledge },
+    works: g.works.map(w => ({
+      id: w.id, kind: w.kind, x: w.x, y: w.y, r: WORK_RADIUS,
+      held: wayTotal(w),
+      cap: w.kind === 'waystation' ? WAY_CAP : 0,
+      covers: g.sources.filter(src => workCovers(w, src)).map(src => src.id),
+    })),
+    worksCap: WORKS_CAP,
+    workRadius: WORK_RADIUS,
+    runners: g.works.filter(w => w.runner).map(w => ({
+      x: Math.round(w.runner.x * 10) / 10,
+      y: Math.round(w.runner.y * 10) / 10,
+      c: (w.runner.carry.nectar ? 1 : 0) | (w.runner.carry.leaves ? 2 : 0),
+    })),
     seedProgress: { now: g.seedAcc, next: seedThreshold(g) },
     focus: g.focus,
     workers: g.focus === 'garden'
@@ -1242,6 +1489,9 @@ function publicState(g) {
       active: activeEdge(g, s.id) ? 1 : 0,
       tier: patchTier(s),
       yield: harvestYield(g, s),
+      hedge: hedged(g, s) ? 1 : 0,
+      near: stationFor(g, s) || g.works.some(w => w.kind === 'waystation' && workCovers(w, s)) ? 1 : 0,
+      fam: Math.max(0, ...g.ants.filter(a => a.side === 'out' && a.routeId === s.id).map(a => a.fam || 0)),
     })),
     edges: g.edges.map(e => ({
       id: e.id,
@@ -1343,6 +1593,9 @@ module.exports = {
   dockFree,
   patchTier,
   patchFill,
+  placeWorkProblem,
+  workRadius,
+  worksCap,
   harvestYield,
   buildFrontier,
   frostRow,
