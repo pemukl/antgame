@@ -71,6 +71,23 @@ function run() {
   for (let r = 0; r < GRID.rows; r++) {
     for (let c = 0; c < GRID.cols; c++) if (g.grid[r][c].dug) occupiedCells.add(c + ',' + r);
   }
+  // Bloom's network shape: arteries = children of the dock; a healthy v12 tree
+  // radiates (several arteries, shallow) instead of daisy-chaining (one, deep).
+  let arteries = 0; const depth = { 0: 0 }; let maxDepth = 0;
+  {
+    const ids = Object.keys(g.parent).map(Number);
+    for (const id of ids) if (g.parent[id] === 0) arteries++;
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const id of ids) {
+        const p = g.parent[id];
+        if (p !== null && depth[p] !== undefined && depth[id] === undefined) {
+          depth[id] = depth[p] + 1; maxDepth = Math.max(maxDepth, depth[id]); changed = true;
+        }
+      }
+    }
+  }
 
   const rowSamples = Object.values(queenRows).reduce((a, b) => a + b, 0) || 1;
   const sortedRows = Object.entries(queenRows).sort((a, b) => b[1] - a[1]);
@@ -89,6 +106,7 @@ function run() {
     cmdTypes: Object.keys(cmdCounts).length,
     warmthMade: madeN ? madeSum / madeN : 0,
     queenAvgT: madeN ? coldSum / madeN : 0,
+    arteries, maxDepth,
   };
 }
 
@@ -108,6 +126,10 @@ console.log('');
 console.log('-- climate the colony MADE for itself --');
 console.log(`warmth made        +${avg(r => r.warmthMade).toFixed(1)}°   (queen's room vs bare earth — this is the players' doing)`);
 console.log(`queen's room       ${avg(r => r.queenAvgT).toFixed(1)}°  average over the whole game`);
+console.log('');
+console.log('-- the trail network (v12: crowds punish the chain) --');
+console.log(`arteries            ${avg(r => r.arteries).toFixed(1)}   (trunks leaving the pit; 1 = the old degenerate chain)`);
+console.log(`max tree depth      ${avg(r => r.maxDepth).toFixed(1)}`);
 console.log('');
 console.log('-- is the space actually used? --');
 console.log(`RITUAL INDEX        ${(100 * avg(r => r.ritual)).toFixed(1)}%   (queen's time in her top-2 rows; lower = livelier)`);

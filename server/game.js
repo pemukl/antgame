@@ -683,6 +683,7 @@ function tick(g, dt) {
     }
     e.traffic = Math.max(0, (e.traffic || 0) - 0.05 * dt);
   }
+  updateCrowds(g, dt);
 
   if (sn === 'Spring' || sn === 'Summer') {
     g.sourceTimer += dt;
@@ -934,6 +935,44 @@ function unloadAtDock(g, a) {
   return !a.carry;
 }
 
+// ---------- living trails: crowding ----------
+// The edge an ant is walking right now. Outbound it walks toward route[ri]
+// from route[ri-1]; homebound it walks toward route[ri] from route[ri+1].
+function antEdge(g, a) {
+  if (!a.route || a.ri === undefined) return null;
+  if (a.state === 'routeOut') {
+    return a.ri > 0 ? edgeBetween(g, a.route[a.ri - 1], a.route[a.ri]) : null;
+  }
+  if (a.state === 'routeBack') {
+    return a.ri + 1 < a.route.length ? edgeBetween(g, a.route[a.ri], a.route[a.ri + 1]) : null;
+  }
+  return null;
+}
+// Count who is on each trail, then give every edge a pace factor. A trail
+// carries CROWD_PER_SEG ants per paid segment at full stride; past that the
+// column bunches up and everyone slows — gently, floored, never stopped. This
+// is what makes one fat trunk the wrong tree: crowds are relieved by SHAPE,
+// several arteries sharing the load, and segments now buy flow, not just reach.
+function updateCrowds(g, dt) {
+  for (const e of g.edges) e.load = 0;
+  for (const a of g.ants) {
+    if (a.side !== 'out') continue;
+    const e = antEdge(g, a);
+    if (e) e.load++;
+  }
+  for (const e of g.edges) {
+    const cap = CROWD_PER_SEG * e.cost;
+    const target = e.load <= cap ? 1 : Math.max(CROWD_FLOOR, cap / e.load);
+    // ease, so the slowdown breathes instead of flickering tick to tick
+    e.crowd = (e.crowd === undefined ? 1 : e.crowd) + (target - (e.crowd === undefined ? 1 : e.crowd)) * Math.min(1, dt * 2.5);
+  }
+}
+// the pace of the trail underfoot (1 when off the network)
+function crowdPace(g, a) {
+  const e = antEdge(g, a);
+  return e && e.crowd !== undefined ? e.crowd : 1;
+}
+
 function updateOutsideAnt(g, a, dt) {
   switch (a.state) {
     case 'idleOut': {
@@ -951,7 +990,7 @@ function updateOutsideAnt(g, a, dt) {
       if (g.recall) { a.state = 'routeBack'; break; }
       const node = nodePos(g, a.route[a.ri]);
       if (!node) { a.route = null; a.state = 'freeBack'; break; }
-      if (moveToward(a, node.x, node.y, outSpeed(g), dt, 4)) {
+      if (moveToward(a, node.x, node.y, outSpeed(g) * crowdPace(g, a), dt, 4)) {
         const src = srcById(g, a.route[a.ri]);
         if (harvestable(g, a, src)) { a.state = 'harvest'; a.timer = HARVEST_TIME; a.hdir = 1; break; }
         if (a.ri >= a.route.length - 1 || carryCount(a) >= 2) a.state = 'routeBack';
@@ -989,7 +1028,7 @@ function updateOutsideAnt(g, a, dt) {
       }
       const node = nodePos(g, a.route[a.ri]);
       if (!node) { a.route = null; a.state = 'freeBack'; break; }
-      if (moveToward(a, node.x, node.y, outSpeed(g), dt, 4)) {
+      if (moveToward(a, node.x, node.y, outSpeed(g) * crowdPace(g, a), dt, 4)) {
         // pick up what we pass on the way home if a paw is free
         const src = srcById(g, a.route[a.ri]);
         if (carryCount(a) < 2 && !g.recall && harvestable(g, a, src)) {
@@ -1527,6 +1566,7 @@ function publicState(g) {
     edges: g.edges.map(e => ({
       id: e.id, a: e.a, b: e.b, cost: e.cost,
       orphan: e.orphan ? 1 : 0, traffic: Math.round((e.traffic || 0) * 100) / 100,
+      crowd: Math.round((e.crowd === undefined ? 1 : e.crowd) * 100) / 100,
     })),
     grid: gridRows,
     digs: g.digs.map(d => ({ c: d.c, r: d.r, f: d.fill ? 1 : 0 })),

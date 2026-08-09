@@ -95,14 +95,23 @@ function act(g, role, st, dt) {
     const wantRecall = (sn === 'Autumn' && g.seasonT > 36) || sn === 'Winter';
     if (wantRecall !== g.recall) command(g, 'bloom', { type: 'recall' });
 
-    // grow the tree: hook every living source to its nearest network node
+    // grow the tree: hook every living source in — but not blindly to the
+    // NEAREST node any more. Since v12 trails crowd, so a deep attach point
+    // pays a toll: everything it carries funnels through the whole chain above
+    // it. Charge each hop of depth ~a third of a segment when choosing where
+    // to attach, and the tree radiates instead of daisy-chaining.
     const inTree = (id) => id in g.parent;
     const nodePos = (id) => id === 0 ? DOCK : g.sources.find(s => s.id === id);
+    const depthOf = (id) => {
+      let d = 0, cur = id, guard = 0;
+      while (g.parent[cur] !== null && g.parent[cur] !== undefined && guard++ < 60) { cur = g.parent[cur]; d++; }
+      return d;
+    };
     const segFree = () => {
       let used = 0;
       for (const e of g.edges) used += e.cost;
       for (const r of g.refunds) used += r.amt;
-      return (8 + 2 * g.milestone) - used;
+      return (8 + 3 * g.milestone) - used;   // SEG_PER_MILESTONE is 3 since v9
     };
     for (const src of g.sources) {
       if (isHuskLike(src)) continue;
@@ -111,13 +120,15 @@ function act(g, role, st, dt) {
       // protein backing up on the dock = Burrow can't take more — stop
       // trailing carcasses until the jam clears (the dock IS the signal)
       if (src.type === 'carcass' && g.dock.protein >= 5) continue;
-      // nearest attach point among tree nodes (dock included)
-      let best = null, bestD = 601;
+      // best attach point = closest AFTER the depth toll (dock included)
+      let best = null, bestScore = Infinity, bestD = 0;
       for (const id of Object.keys(g.parent)) {
         const p = nodePos(+id);
         if (!p) continue;
         const d = Math.hypot(p.x - src.x, p.y - src.y);
-        if (d < bestD) { bestD = d; best = +id; }
+        if (d > 600) continue;
+        const score = d + 60 * depthOf(+id);
+        if (score < bestScore) { bestScore = score; best = +id; bestD = d; }
       }
       if (best === null) continue;
       const cost = Math.ceil(bestD / 150);

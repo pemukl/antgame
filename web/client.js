@@ -677,16 +677,25 @@ function drawBloom(s) {
   }
   drawWorks(s);
 
-  // edges — permanent, thickened by traffic, muddied by rain, gray as orphans
+  // edges — permanent, thickened by traffic, muddied by rain, gray as orphans.
+  // A crowded trail blushes toward hot amber and its marching dots bunch up
+  // and slow: you can SEE the column jamming, and see it ease when a second
+  // artery takes the weight. That readability is the whole mechanic.
   for (const e of s.edges) {
     const a = nodePos(s, e.a), b = nodePos(s, e.b);
     if (!a || !b) continue;
-    const w = 2.5 + 4 * Math.min(1, e.traffic);
+    const crowd = e.crowd === undefined ? 1 : e.crowd;
+    const jam = Math.min(1, Math.max(0, (1 - crowd) / 0.45));   // 0 fluid → 1 floored
+    const w = 2.5 + 4 * Math.min(1, e.traffic) + 2.5 * jam;
     if (e.orphan) {
       ctx.strokeStyle = 'rgba(120,120,120,0.5)';
       ctx.setLineDash([5, 7]);
     } else if (s.mud) {
       ctx.strokeStyle = 'rgba(80,60,45,0.75)';
+    } else if (jam > 0.1) {
+      // purple → hot amber as the column bunches
+      const r2 = Math.round(120 + 110 * jam), g2 = Math.round(60 + 60 * jam), b2 = Math.round(140 - 90 * jam);
+      ctx.strokeStyle = `rgba(${r2},${g2},${b2},${0.45 + 0.4 * Math.min(1, e.traffic)})`;
     } else {
       ctx.strokeStyle = `rgba(120,60,140,${0.4 + 0.4 * Math.min(1, e.traffic)})`;
     }
@@ -694,12 +703,12 @@ function drawBloom(s) {
     drawArc(a.x, a.y, b.x, b.y);
     ctx.stroke();
     ctx.setLineDash([]);
-    // marching dots on live, trafficked trails
+    // marching dots on live, trafficked trails — they slow as the trail jams
     if (!e.orphan && e.traffic > 0.05 && seasonName !== 'Winter') {
       ctx.save();
-      ctx.setLineDash([3, 16]);
-      ctx.lineDashOffset = -performance.now() / 30;
-      ctx.strokeStyle = 'rgba(255,240,255,0.7)';
+      ctx.setLineDash(jam > 0.3 ? [3, 8] : [3, 16]);   // bunched when crowded
+      ctx.lineDashOffset = -performance.now() / 30 * crowd;
+      ctx.strokeStyle = jam > 0.3 ? 'rgba(255,225,180,0.8)' : 'rgba(255,240,255,0.7)';
       ctx.lineWidth = 2;
       drawArc(a.x, a.y, b.x, b.y);
       ctx.stroke();
