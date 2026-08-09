@@ -599,6 +599,12 @@ canvas {
 .or::before, .or::after { content: ''; height: 1px; flex: 1; background: #dddcd3; }
 .bot-button,
 .pause-panel > button { padding: 12px 20px; background: #765f83; font-weight: 800; }
+.pause-panel > .restart-colony-button {
+  margin-left: 8px;
+  color: #765e52;
+  background: #eadfd4;
+}
+.pause-panel > .restart-colony-button.armed { color: white; background: #a65f50; }
 .microcopy { margin: 9px 0 0; color: #8a9385; font-size: 11px; }
 
 /* ---------- feedback ---------- */

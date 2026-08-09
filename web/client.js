@@ -144,6 +144,30 @@ $('joinBurrow').onclick = () => join('burrow');
 $('pauseBtn').onclick = () => cmd({ type: 'pause' });
 $('resumeBtn').onclick = () => cmd({ type: 'pause' });
 $('restartBtn').onclick = () => cmd({ type: 'restart' });
+let restartArmed = false;
+let restartArmTimer = null;
+function resetRestartButton() {
+  restartArmed = false;
+  clearTimeout(restartArmTimer);
+  const button = $('pauseRestartBtn');
+  button.textContent = 'Restart this colony';
+  button.classList.remove('armed');
+}
+$('pauseRestartBtn').onclick = () => {
+  const button = $('pauseRestartBtn');
+  if (!restartArmed) {
+    restartArmed = true;
+    button.textContent = 'Tap again to begin anew';
+    button.classList.add('armed');
+    clearTimeout(restartArmTimer);
+    restartArmTimer = setTimeout(resetRestartButton, 4500);
+    return;
+  }
+  restartArmed = false;
+  clearTimeout(restartArmTimer);
+  button.textContent = 'Restarting…';
+  cmd({ type: 'restart' });
+};
 $('botBtn').onclick = () => cmd({ type: 'bot' });
 $('copyBtn').onclick = async () => {
   const link = $('shareUrl').href;
@@ -247,6 +271,7 @@ function onState() {
   const s = curr;
   const waiting = s.waiting && !s.gameOver;
   const paused = s.paused && !waiting && !s.gameOver;
+  if (!paused && (restartArmed || $('pauseRestartBtn').textContent !== 'Restart this colony')) resetRestartButton();
   $('overlay').classList.toggle('hidden', !waiting && !paused && !s.gameOver);
   $('waiting').classList.toggle('hidden', !waiting);
   $('pausePanel').classList.toggle('hidden', !paused);

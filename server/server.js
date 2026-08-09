@@ -128,12 +128,13 @@ const server = http.createServer(async (req, res) => {
     const role = roleByToken(body.token);
     if (!role) return sendJSON(res, 403, { error: 'unknown token' });
     if (body.type === 'restart') {
-      if (game.gameOver) {
-        game = createGame();
-        prevYear = 1; prevOver = false;
-        manualPaused = false;
-        for (const r of ['bloom', 'burrow']) if (players[r] && players[r].bot) botStates[r] = bot.newBotState();
-      }
+      // Restart is available from the pause menu as a shared, recoverable
+      // decision. The client requires a deliberate second tap.
+      if (!game.gameOver) chronicleUpdate(true);
+      game = createGame();
+      prevYear = 1; prevOver = false;
+      manualPaused = false;
+      for (const r of ['bloom', 'burrow']) if (players[r] && players[r].bot) botStates[r] = bot.newBotState();
     } else if (body.type === 'pause') {
       manualPaused = !manualPaused;
       game.toasts.push({
