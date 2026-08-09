@@ -366,7 +366,8 @@ button:disabled { opacity: .46; cursor: default; }
 .wish-copy small { color: #9b7b45; font-size: 9px; text-transform: uppercase; letter-spacing: .09em; }
 .wish-copy b { color: #55472e; font-size: 12px; }
 .wish-choices { flex: 1; display: flex; gap: 8px; }
-.wish-choices button {
+.wish-choices button,
+.wish-choices .wish-option {
   min-width: 0;
   flex: 1;
   padding: 5px 9px;
@@ -379,9 +380,13 @@ button:disabled { opacity: .46; cursor: default; }
   text-align: left;
   pointer-events: auto;
 }
-.wish-choices button > span { grid-row: 1 / 3; align-self: center; font-size: 17px; }
-.wish-choices button b { font-size: 11px; }
-.wish-choices button small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 8px; opacity: .72; }
+.wish-choices .wish-option { opacity: .7; pointer-events: none; }
+.wish-choices button > span,
+.wish-choices .wish-option > span { grid-row: 1 / 3; align-self: center; font-size: 17px; }
+.wish-choices button b,
+.wish-choices .wish-option b { font-size: 11px; }
+.wish-choices button small,
+.wish-choices .wish-option small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 8px; opacity: .72; }
 .wish-progress { flex: 1; display: flex; align-items: center; gap: 8px; }
 .wish-good { padding: 5px 9px; border-radius: 10px; color: #63533b; background: rgba(255,255,255,.62); font-size: 11px; font-weight: 750; }
 .wish-good.done { color: #fff; background: #67805d; }
@@ -748,10 +753,10 @@ canvas {
   .wish-copy small { font-size: 7px; }
   .wish-copy b { font-size: 9px; }
   .wish-choices { gap: 5px; }
-  .wish-choices button { padding: 4px 5px; grid-template-columns: 18px 1fr; column-gap: 3px; }
-  .wish-choices button > span { font-size: 14px; }
-  .wish-choices button b { font-size: 9px; }
-  .wish-choices button small { font-size: 7px; }
+  .wish-choices button, .wish-choices .wish-option { padding: 4px 5px; grid-template-columns: 18px 1fr; column-gap: 3px; }
+  .wish-choices button > span, .wish-choices .wish-option > span { font-size: 14px; }
+  .wish-choices button b, .wish-choices .wish-option b { font-size: 9px; }
+  .wish-choices button small, .wish-choices .wish-option small { font-size: 7px; }
   .wish-progress { gap: 4px; }
   .wish-good { padding: 4px 6px; font-size: 9px; }
   .wish-progress > small { max-width: 88px; font-size: 8px; }

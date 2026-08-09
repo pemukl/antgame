@@ -35,8 +35,8 @@ gardens wait rather than wasting their harvest. Burrow can also put nurseries
 into **Reserve** after their current cycle, saving nectar and fungus for a
 planned brood push or seasonal wish.
 
-At the start of Spring, Summer, and Autumn, either player chooses one of two
-**colony wishes**. Bloom decides whether to pursue its requested deliveries or exploit
+At the start of Spring, Summer, and Autumn, Burrow chooses one of two **colony
+wishes**. Bloom decides whether to pursue its requested deliveries or exploit
 temporarily abundant patches. Completing the wish gives a room-type-specific
 burst; missing it has no penalty.
 

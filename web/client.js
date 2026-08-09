@@ -21,6 +21,7 @@ let portrait = false;
 let hoverWorld = null;
 let hoverCell = null;
 let lastBarsH = -1;
+let wishChoiceRenderKey = '';
 
 const seenToasts = new Set();
 
@@ -184,6 +185,7 @@ $('broodBtn').onclick = () => {
 };
 
 $('wishChoices').onclick = event => {
+  if (myRole !== 'burrow') return;
   const button = event.target.closest('[data-wish]');
   if (!button) return;
   cmd({ type: 'wish', wish: button.dataset.wish });
@@ -348,6 +350,7 @@ function updateWishBar(s) {
   const wishState = s.wish || { offers: [], active: null };
 
   if ((!wishState.offers.length && !wishState.active) || s.winter) {
+    wishChoiceRenderKey = '';
     bar.classList.add('hidden');
     return;
   }
@@ -356,13 +359,26 @@ function updateWishBar(s) {
   if (wishState.offers.length) {
     progress.classList.add('hidden');
     choices.classList.remove('hidden');
-    copy.innerHTML = '<small>Shared seasonal choice</small><b>First tap decides</b>';
-    choices.innerHTML = wishState.offers.map(offer =>
-      `<button data-wish="${offer.type}"><span>${offer.icon}</span><b>${offer.title}</b>` +
-      `<small>${offer.ask} · ${offer.reward}</small></button>`).join('');
+    const canChoose = myRole === 'burrow';
+    copy.innerHTML = canChoose
+      ? '<small>Burrow planning</small><b>Choose one priority</b>'
+      : '<small>Seasonal planning</small><b>Burrow is choosing</b>';
+    const renderKey = `${myRole}:${wishState.offers.map(offer => offer.type).join(',')}`;
+    // State arrives several times per second. Keeping these DOM nodes stable
+    // lets a normal pointerdown/pointerup become a click instead of replacing
+    // the button halfway through the gesture.
+    if (wishChoiceRenderKey !== renderKey) {
+      choices.innerHTML = wishState.offers.map(offer => canChoose
+        ? `<button type="button" data-wish="${offer.type}"><span>${offer.icon}</span><b>${offer.title}</b>`
+          + `<small>${offer.ask} · ${offer.reward}</small></button>`
+        : `<div class="wish-option" aria-disabled="true"><span>${offer.icon}</span><b>${offer.title}</b>`
+          + `<small>${offer.ask} · ${offer.reward}</small></div>`).join('');
+      wishChoiceRenderKey = renderKey;
+    }
     return;
   }
 
+  wishChoiceRenderKey = '';
   const wish = wishState.active;
   choices.classList.add('hidden');
   progress.classList.remove('hidden');
@@ -479,7 +495,7 @@ const coachSteps = {
     {
       when: s => s.wish && s.wish.offers.length > 0,
       done: s => s.stats.wishChoices > 0,
-      text: '<b>Either player can choose the seasonal wish.</b> The first tap decides what deliveries earn a production burst.',
+      text: '<b>Burrow chooses each seasonal priority.</b> Once chosen, route the requested goods to earn its production burst.',
     },
     {
       when: () => true,
@@ -501,7 +517,7 @@ const coachSteps = {
     {
       when: () => true,
       done: s => s.stats.wishChoices > 0,
-      text: '<b>Either player can choose the seasonal wish.</b> Pick the reward your pantry and rooms can use best.',
+      text: '<b>Choose the seasonal priority.</b> Pick the reward your pantry and rooms can use best; Bloom will handle its routes.',
     },
     {
       when: () => true,

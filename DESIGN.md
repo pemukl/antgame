@@ -76,7 +76,7 @@ Colony wishes are optional shared opportunities, never obligations:
 - **Mushroom Mulch:** route leaves; gardens advance and root progress grows.
 - **Shared Table:** route both goods; every active chamber advances.
 
-Either player may make the shared strategic choice; Bloom owns how—or whether—to fulfill it.
+Burrow owns the strategic choice; Bloom owns how—or whether—to fulfill it.
 Wishes refresh in Spring, Summer, and Autumn, while Winter remains a quiet
 watch-the-nest season.
 

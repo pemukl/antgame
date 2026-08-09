@@ -926,9 +926,10 @@ function command(g, role, cmd) {
   if (g.gameOver || !cmd) return;
   if (g.stats.cmds[role] !== undefined) g.stats.cmds[role]++;
 
-  // A seasonal wish is a shared decision. Either human may choose; the first
-  // tap wins, while partner bots deliberately wait a few seconds.
+  // Seasonal priorities belong to Burrow. Bloom sees the chosen delivery goal
+  // and owns the route response, but cannot select the production reward.
   if (cmd.type === 'wish') {
+    if (role !== 'burrow') return;
     const offer = g.wish.offers.find(item => item.type === cmd.wish);
     if (!offer) return;
     g.wish.active = {
@@ -939,8 +940,7 @@ function command(g, role, cmd) {
     };
     g.wish.offers = [];
     g.stats.wishChoices++;
-    const chooser = role === 'burrow' ? 'Burrow' : 'Bloom';
-    toast(g, `${chooser} chose ${offer.icon} ${offer.title} — ${offer.ask.toLowerCase()}.`, false, 'all');
+    toast(g, `Burrow chose ${offer.icon} ${offer.title} — ${offer.ask.toLowerCase()}.`, false, 'all');
     return;
   }
 

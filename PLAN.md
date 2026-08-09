@@ -13,7 +13,7 @@
 5. Make Bloom weigh the wish against travel, stock, rooted patches, and 2× windows.
 6. Keep Winter quiet and make missed wishes harmless.
 7. Teach the partner bots to evaluate wish rewards and temporary patch value.
-8. Make seasonal wishes a shared first-tap choice and delay bots for four seconds.
+8. Give seasonal wish selection to Burrow and delay partner bots for four seconds.
 9. Add finite pantry capacity, exact recipe explanations, and next-cycle demand.
 10. Let Burrow reserve nursery inputs for planned production pushes.
 11. Add a Pantry work shift that trades room speed for faster, larger hauling.
