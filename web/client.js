@@ -94,25 +94,21 @@ $('recallBtn').onclick = () => cmd({ type: 'recall' });
 $('warnBtn').onclick = () => { cmd({ type: 'warn' }); snd.gate(); };
 $('broodBtn').onclick = () => cmd({ type: 'brood' });
 
-// Bloom's modes on top of normal connect: erase, plant, weatherworks, dairy
-let eraseMode = false, plantMode = false, workMode = null, herdMode = false;
-let selHerd = null;   // a herd picked up, waiting for you to tap its new flower
-function setModes(e, p, w, h) {
-  eraseMode = e; plantMode = p; workMode = w || null; herdMode = !!h;
+// Bloom's modes on top of normal connect: erase, plant, and the two weatherworks
+let eraseMode = false, plantMode = false, workMode = null;   // workMode: null|'channel'|'shade'
+function setModes(e, p, w) {
+  eraseMode = e; plantMode = p; workMode = w || null;
   selNode = null; pending = null;
-  if (!herdMode) selHerd = null;
   $('eraseBtn').classList.toggle('on', eraseMode);
   $('eraseBtn').textContent = eraseMode ? '✕ Erasing — tap a trail or a work' : '✕ Erase';
   $('plantBtn').classList.toggle('on', plantMode);
   $('channelBtn').classList.toggle('on', workMode === 'channel');
   $('shadeBtn').classList.toggle('on', workMode === 'shade');
-  $('herdBtn').classList.toggle('on', herdMode);
 }
-$('eraseBtn').onclick = () => setModes(!eraseMode, false, null, false);
-$('plantBtn').onclick = () => setModes(false, !plantMode, null, false);
-$('channelBtn').onclick = () => setModes(false, false, workMode === 'channel' ? null : 'channel', false);
-$('shadeBtn').onclick = () => setModes(false, false, workMode === 'shade' ? null : 'shade', false);
-$('herdBtn').onclick = () => setModes(false, false, null, !herdMode);
+$('eraseBtn').onclick = () => setModes(!eraseMode, false, null);
+$('plantBtn').onclick = () => setModes(false, !plantMode, null);
+$('channelBtn').onclick = () => setModes(false, false, workMode === 'channel' ? null : 'channel');
+$('shadeBtn').onclick = () => setModes(false, false, workMode === 'shade' ? null : 'shade');
 
 for (const b of document.querySelectorAll('.tool')) {
   b.onclick = () => {
@@ -203,34 +199,18 @@ function onState() {
     $('segInfo').innerHTML = `〰 <b>${free}</b> free of ${s.seg.cap}`;
     $('plantBtn').textContent = `🌰 Plant (${s.seeds.ledge})` + (seasonName === 'Winter' ? ' — under the snow' : '');
     $('plantBtn').disabled = s.seeds.ledge <= 0;
-    if (s.seeds.ledge <= 0 && plantMode) setModes(false, false, null, false);
-    // weatherworks: what's standing, and what it's currently buying Burrow
+    if (s.seeds.ledge <= 0 && plantMode) setModes(false, false, null);
+    // weatherworks: what's standing, and what it's buying Burrow
     const works = s.works || [];
-    const worn = works.filter(w => w.built && w.cond < 0.5).length;
-    $('worksInfo').innerHTML = `🛠 <b>${works.length}</b>/${s.worksCap}` +
+    $('worksInfo').innerHTML = `🛠 <b>${works.length}</b>` +
       (s.drain > 0 ? ` · 💧<b>${s.drain.toFixed(1)}</b>` : '') +
-      (s.shade > 0 ? ` · 🌿<b>${s.shade.toFixed(1)}</b>` : '') +
-      (worn ? ` · <b style="color:#a05030">${worn} worn</b>` : '');
-    // the dairy — hidden until the colony is big enough to have found aphids
-    const hb = $('herdBtn');
-    const herds = s.herds || [];
-    const winter = seasonName === 'Winter';
-    hb.classList.toggle('hidden', s.herdCap <= 0 && !herds.length && !s.aphidEggs);
-    if (winter && s.aphidEggs) {
-      hb.textContent = `🐞 ${s.aphidEggs} eggs — wintering in the nest`;
-      hb.disabled = true;
-    } else {
-      hb.textContent = `🐞 Herd (${herds.length}/${s.herdCap})`;
-      hb.disabled = winter || herds.length >= s.herdCap;
-    }
-    if (hb.disabled && herdMode) setModes(false, false, null, false);
-
-    const noRoom = works.length >= s.worksCap || s.seeds.ledge <= 0;
+      (s.shade > 0 ? ` · 🌿<b>${s.shade.toFixed(1)}</b>` : '');
+    const noRoom = s.seeds.ledge <= 0;
     $('channelBtn').textContent = `💧 Channel (${s.seeds.ledge}🌰)`;
     $('shadeBtn').textContent = `🌿 Shade (${s.seeds.ledge}🌰)`;
     $('channelBtn').disabled = noRoom;
     $('shadeBtn').disabled = noRoom;
-    if (noRoom && workMode) setModes(false, false, null, false);
+    if (noRoom && workMode) setModes(false, false, null);
     if (lastDockTotal >= 0 && dockT > lastDockTotal && performance.now() - lastDeliverBeep > 150) {
       snd.deliver(); lastDeliverBeep = performance.now();
     }
@@ -505,14 +485,6 @@ function nearestEdge(s, x, y, maxD) {
   }
   return best;
 }
-function nearestHerd(s, x, y, maxD) {
-  let best = null, bestD = maxD;
-  for (const h of (s.herds || [])) {
-    const d = Math.hypot(h.x - x, h.y - y);
-    if (d < bestD) { bestD = d; best = h; }
-  }
-  return best;
-}
 function nearestWork(s, x, y, maxD) {
   let best = null, bestD = maxD;
   for (const w of (s.works || [])) {
@@ -549,39 +521,6 @@ canvas.addEventListener('pointerdown', (ev) => {
     }
     return;
   }
-  // the dairy: pick a herd up, then tap the flower you want them walked to
-  {
-    const h = nearestHerd(curr, x, y, 26);
-    if (h && !h.walking && !herdMode) {
-      selHerd = (selHerd === h.id) ? null : h.id;
-      snd.draw();
-      return;
-    }
-    if (selHerd !== null) {
-      const at = nearestNode(curr, x, y, 40);
-      const src = at !== null && at !== 0 ? curr.sources.find(v => v.id === at) : null;
-      if (src && src.type === 'nectar' && !src.husk) {
-        cmd({ type: 'moveHerd', id: selHerd, src: src.id });
-        const cq = canvasXY(ev);
-        floatText(cq.x, cq.y - 14, '🐞 →', '#f3d34a');
-        snd.gate();
-      }
-      selHerd = null;
-      return;
-    }
-  }
-  if (herdMode) {
-    const at = nearestNode(curr, x, y, 40);
-    const src = at !== null && at !== 0 ? curr.sources.find(v => v.id === at) : null;
-    if (src) {
-      cmd({ type: 'herd', src: src.id });
-      const cq = canvasXY(ev);
-      puff(cq.x, cq.y, '#6b8f3a', 9);
-      floatText(cq.x, cq.y - 12, '🐞');
-      snd.harvest();
-    }
-    return;
-  }
   if (workMode) {
     cmd({ type: 'work', kind: workMode, x: Math.round(x), y: Math.round(y) });
     const cq = canvasXY(ev);
@@ -589,18 +528,6 @@ canvas.addEventListener('pointerdown', (ev) => {
     floatText(cq.x, cq.y - 12, workMode === 'channel' ? '💧' : '🌿');
     snd.draw();
     return;
-  }
-  // tapping a worn work re-packs it — Bloom's quiet upkeep round
-  {
-    const w = nearestWork(curr, x, y, 24);
-    if (w && w.built && w.cond < 0.995) {
-      cmd({ type: 'fixWork', id: w.id });
-      const cq = canvasXY(ev);
-      puff(cq.x, cq.y, '#f3d34a', 10);
-      floatText(cq.x, cq.y - 12, 'mended', '#f3d34a');
-      snd.harvest();
-      return;
-    }
   }
   if (plantMode) {
     cmd({ type: 'plant', x: Math.round(x), y: Math.round(y) });
@@ -681,56 +608,13 @@ function drawArc(ax, ay, bx, by) {
   ctx.quadraticCurveTo(mx - dy / L * off, my + dx / L * off, b.x, b.y);
 }
 
-// the dairy: a clutch of little green aphids on the stem, a ring showing how
-// much milk the flower has left in it, and a lifted-up look when selected.
-function drawHerds(s) {
-  for (const h of (s.herds || [])) {
-    const q = P(h.x, h.y);
-    const picked = selHerd === h.id;
-    const src = s.sources.find(v => v.id === h.src);
-    // how tired is the stem they're on — a ring that empties as they milk it
-    if (src && !h.walking && s.stemLife) {
-      const left = Math.max(0, 1 - (src.wear || 0) / s.stemLife);
-      ctx.strokeStyle = left > 0.35 ? 'rgba(150,200,90,0.85)' : 'rgba(224,122,80,0.95)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(q.x, q.y, 27, -Math.PI / 2, -Math.PI / 2 + left * Math.PI * 2);
-      ctx.stroke();
-      if (left <= 0) {
-        ctx.fillStyle = '#e07a50'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
-        ctx.strokeStyle = 'rgba(40,30,20,0.7)'; ctx.lineWidth = 3;
-        ctx.strokeText('milked dry — move them', q.x, q.y + 42);
-        ctx.fillText('milked dry — move them', q.x, q.y + 42);
-      }
-    }
-    // the herd itself
-    const bob = h.walking ? Math.sin(performance.now() / 140) * 2 : 0;
-    for (let i = 0; i < h.size; i++) {
-      const a = (i / Math.max(1, h.size)) * Math.PI * 2 + performance.now() / 2600;
-      const rr = 13 + (i % 2) * 5;
-      const px = q.x + Math.cos(a) * rr, py = q.y + Math.sin(a) * rr * 0.7 + bob;
-      ctx.fillStyle = '#8fbf5a';
-      ctx.beginPath(); ctx.ellipse(px, py, 4.2, 3.2, 0, 0, 7); ctx.fill();
-      ctx.fillStyle = 'rgba(40,60,25,0.55)';
-      ctx.beginPath(); ctx.arc(px + 1.6, py - 0.4, 0.9, 0, 7); ctx.fill();
-    }
-    if (picked) {
-      ctx.strokeStyle = '#f3d34a'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(q.x, q.y, 31 + 3 * Math.sin(performance.now() / 200), 0, 7); ctx.stroke();
-      ctx.fillStyle = '#f3d34a'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText('tap a flower to walk them there', q.x, q.y - 40);
-    }
-  }
-}
-
 // weatherworks on the meadow: a channel is a little run of water, shade is a
-// leaf canopy. Both fade as they wear, so "needs re-packing" reads at a glance.
+// leaf canopy. Permanent, like the trails.
 function drawWorks(s) {
   for (const w of (s.works || [])) {
     const q = P(w.x, w.y);
-    const worn = w.built ? w.cond : 1;
     ctx.save();
-    ctx.globalAlpha = w.built ? (0.35 + 0.65 * worn) : 0.45;
+    ctx.globalAlpha = w.built ? 1 : 0.45;
     if (w.kind === 'channel') {
       ctx.strokeStyle = '#5aa8c8'; ctx.lineWidth = 5; ctx.lineCap = 'round';
       ctx.beginPath();
@@ -756,13 +640,6 @@ function drawWorks(s) {
       ctx.strokeStyle = 'rgba(40,30,20,0.7)'; ctx.lineWidth = 3;
       ctx.strokeText(`building ${w.buildT}s`, q.x, q.y - 22);
       ctx.fillText(`building ${w.buildT}s`, q.x, q.y - 22);
-    } else if (w.cond < 0.5) {
-      // the nudge: worn works ask to be tapped
-      ctx.fillStyle = w.cond < 0.25 ? '#e07a50' : '#f3d34a';
-      ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
-      ctx.strokeStyle = 'rgba(40,30,20,0.7)'; ctx.lineWidth = 3;
-      const tag = w.kind === 'channel' ? 'silting — tap' : 'thinning — tap';
-      ctx.strokeText(tag, q.x, q.y - 22); ctx.fillText(tag, q.x, q.y - 22);
     }
   }
 }
@@ -926,7 +803,6 @@ function drawBloom(s) {
       ctx.fillText(src.amt, q.x, q.y + 32);
     }
   }
-  drawHerds(s);   // aphids sit on top of the flower they're milking
 
   // dock strip + the pit
   const rot = rotBloom();

@@ -9,8 +9,7 @@
 
 'use strict';
 
-const { command, storeTotals, stockCaps, GRID, cellT, tempFit, dampRow, BROOD_T, GARDEN_T,
-  herdCap, STEM_LIFE } = require('./game');
+const { command, storeTotals, stockCaps, GRID, cellT, tempFit, dampRow, BROOD_T, GARDEN_T } = require('./game');
 
 const DOCK = { x: 975, y: 310 };
 
@@ -134,48 +133,12 @@ function act(g, role, st, dt) {
         command(g, 'bloom', { type: 'erase', id: touching[0].id });
       }
     }
-    // keep the weatherworks up: re-pack the worn ones first (cheap, instant),
-    // then raise whatever the cap still allows
-    const worn = g.works.find(w => w.built && w.cond < 0.5);
-    if (worn) {
-      command(g, 'bloom', { type: 'fixWork', id: worn.id });
-    } else {
-      // seeds fund both flowers and works. Year 1 belongs to the meadow — a
-      // colony with no flowers has nothing to shelter; once the seeds are
-      // flowing, keep one spare for planting and put the surplus into shelter.
-      const cap = 2 + Math.floor(g.milestone / 2);
-      if (g.year >= 2 && g.ledge > 1 && g.works.length < Math.min(cap, 3)) {
-        const site = WORK_SITES.find(st =>
-          !g.works.some(w => Math.hypot(w.x - st.x, w.y - st.y) < 90));
-        if (site) command(g, 'bloom', { type: 'work', kind: site.kind, x: site.x, y: site.y });
-      }
-    }
-
-    // the dairy: settle a herd once the colony is big enough to have found
-    // aphids, and walk them on as soon as they have milked a stem dry
-    if (sn !== 'Winter') {
-      const freshStem = (s) => s.type === 'nectar' && !s.dead && s.sproutT <= 0
-        && (s.wear || 0) < STEM_LIFE * 0.3 && !g.herds.some(h => h.src === s.id);
-      const cap = herdCap(g);
-      const tired = g.herds.find(h => {
-        const src = g.sources.find(s => s.id === h.src);
-        return !h.walking && (!src || src.dead || (src.wear || 0) >= STEM_LIFE);
-      });
-      if (tired) {
-        // prefer a fresh stem near the one they are leaving — a short amble
-        const from = g.sources.find(s => s.id === tired.src) || DOCK;
-        let best = null, bestD = Infinity;
-        for (const s of g.sources) {
-          if (!freshStem(s)) continue;
-          const d = Math.hypot(s.x - from.x, s.y - from.y);
-          if (d < bestD) { bestD = d; best = s; }
-        }
-        if (best) command(g, 'bloom', { type: 'moveHerd', id: tired.id, src: best.id });
-      } else if (g.herds.length < cap) {
-        const spot = g.sources.filter(freshStem)
-          .sort((a, b) => (b.planted ? 1 : 0) - (a.planted ? 1 : 0))[0];
-        if (spot) command(g, 'bloom', { type: 'herd', src: spot.id });
-      }
+    // weatherworks: year 1 belongs to the meadow — after that, spend the odd
+    // spare seed on shelter for the nest below (they are permanent now)
+    if (g.year >= 2 && g.ledge > 1 && g.works.length < 3) {
+      const site = WORK_SITES.find(st =>
+        !g.works.some(w => Math.hypot(w.x - st.x, w.y - st.y) < 90));
+      if (site) command(g, 'bloom', { type: 'work', kind: site.kind, x: site.x, y: site.y });
     }
 
     // plant seeds partway toward the food — a hub the tree can trunk through
