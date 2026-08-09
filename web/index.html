@@ -1,119 +1,147 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<meta name="theme-color" content="#2b2420">
-<title>Bloom &amp; Burrow</title>
-<script>
-// If served via the apache symlink (https://shnei.de/antgame/), hop over to
-// the game server itself so the API is same-origin (no mixed-content issues).
-// Keeps query params (?role=…&bot=1) intact.
-if (location.protocol === 'https:' && location.hostname === 'shnei.de') {
-  location.replace('http://' + location.hostname + ':8420/' + location.search);
-}
-</script>
-<link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#25352b">
+  <meta name="description" content="Bloom & Burrow — a tiny two-player ant colony to grow together.">
+  <title>Bloom &amp; Burrow</title>
+  <script>
+  // Keep the API same-origin on the original hosted demo.
+  if (location.protocol === 'https:' && location.hostname === 'shnei.de') {
+    location.replace('http://' + location.hostname + ':8420/' + location.search);
+  }
+  </script>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="topbar" class="hidden">
-  <span id="seasonPill">Spring · Y1</span>
-  <div id="seasonBar"><div id="seasonFill"></div></div>
-  <span id="antInfo"></span>
-  <span id="dockInfo"></span>
-  <span id="scoreInfo"></span>
-  <button id="pauseBtn" title="pause or resume the shared colony">⏸ Pause</button>
-  <button id="muteBtn" title="toggle sound">🔊</button>
-  <span id="roleInfo" class="right"></span>
-</div>
-
-<div id="bloomBar" class="rolebar hidden">
-  <span id="forecast">☀️</span>
-  <span class="meter" id="segInfo" title="trail segments — each edge costs some; erase to get them back; milestones grant more"></span>
-  <button id="plantBtn" title="plant a seed from the ledge — a renewable flower AND a junction for your trails">🌰 Plant</button>
-  <span class="meter" id="worksInfo" title="weatherworks — channels drain the melt away from Burrow's deep wing, shade keeps the drought off the meadow and the shallows. Permanent, like your trails."></span>
-  <button id="channelBtn" title="dig a drainage channel near the pit — it holds the damp line DOWN, protecting Burrow's deep winter wing through the melt">💧 Channel</button>
-  <button id="shadeBtn" title="raise shade over the meadow — flowers keep growing through a drought and Burrow's shallow chambers stop baking">🌿 Shade</button>
-  <button id="warnBtn" class="hidden" title="relay the forecast to Burrow — a warned colony works faster all season">📢 Warn</button>
-  <button id="recallBtn">Recall foragers</button>
-  <button id="eraseBtn">✕ Erase</button>
-  <span class="hint"><b>Tap a node, then another node</b> (or drag between them) to lay a trail —
-    every trail leads home to the pit. Trails are forever; erase to reclaim segments.
-    <b>Crowded trails run slow</b> (they glow amber) — give busy food its own artery.
-    <b>You alone see the weather</b> — dig 💧 channels and raise 🌿 shade to shield the nest below.</span>
-</div>
-
-<div id="burrowBar" class="rolebar hidden">
-  <span id="storeInfo"></span>
-  <span id="queenInfo"></span>
-  <span id="warnInfo"></span>
-  <span class="tools">
-    <button class="tool active" data-tool="dig">⛏ Dig</button>
-    <button class="tool" data-tool="stockpile">▦ Stockpile</button>
-    <button class="tool" data-tool="nursery">♥ Nursery</button>
-    <button class="tool" data-tool="garden" title="seed it (1🍯+1🥩), let it grow in comfort, tap to harvest 3🥩 — every 2nd harvest yields a 🌰 seed for Bloom">🍄 Garden</button>
-    <button class="tool" data-tool="fill" title="remove rooms and backfill tunnels">🧱 Fill</button>
-  </span>
-  <button id="broodBtn" title="when ON, workers carry protein to the queen and she lays into an adjacent nursery">🍼 Brood: ON</button>
-  <label class="alloc" title="workers kept indoors — they nurse, farm and haul, and every one of them warms the nest they stand in. Fewer outside means less food but a snugger burrow.">Inside workers: <b id="allocVal">4</b>
-    <input type="range" id="allocSlider" min="0" max="12" value="4">
-  </label>
-</div>
-
-<canvas id="view" width="1000" height="620"></canvas>
-<div id="toasts"></div>
-<div id="postcard" class="hidden"></div>
-
-<div id="overlay">
-  <div class="panel" id="lobby">
-    <h1>Bloom &amp; Burrow</h1>
-    <p class="sub">A cozy two-player ant colony — each of you sees only your half of the world.<br>
-    Open this page in a second browser (or send the link to your partner) and pick the other role.</p>
-    <div class="roles">
-      <div class="rolecard bloom">
-        <h2>🌸 Bloom</h2>
-        <p>Grow a living trail network from the pit to the food — a tree you
-           refine, never redraw. Plant seeds into flowers that feed the colony
-           forever and anchor your trunks. You alone see the weather coming —
-           call it out, and dig 💧 channels and raise 🌿 shade to shelter the
-           nest below from the melt and the drought.</p>
-        <button id="joinBloom">Play Bloom</button>
-        <p class="taken hidden" id="bloomTaken">taken</p>
+  <div class="game-shell">
+    <header id="topbar" class="topbar hidden">
+      <div class="mini-brand" aria-label="Bloom and Burrow">
+        <span class="brand-sprout">❧</span>
+        <span><b>Bloom</b><i>&amp;</i><b>Burrow</b></span>
       </div>
-      <div class="rolecard burrow">
-        <h2>⛏️ Burrow</h2>
-        <p>Farm the underside: seed fungus gardens, harvest them, and feed the
-           brood. Your nest makes its own warmth — every ant indoors is a little
-           stove, the queen is the hearth, fungus beds smoulder. Dig snug, keep
-           good company, and watch the glow spread. Your gardens make the seeds
-           Bloom plants above.</p>
-        <button id="joinBurrow">Play Burrow</button>
-        <p class="taken hidden" id="burrowTaken">taken</p>
-      </div>
-    </div>
-    <p class="tip">Sugar feeds everyone. Protein becomes ants. Seeds cross the dock the other way and become flowers.
-       Grow the colony together — every milestone unlocks more to build with.</p>
-  </div>
-  <div class="panel hidden" id="waiting">
-    <h1>Waiting for your partner…</h1>
-    <p class="sub">The game starts as soon as both roles are filled.</p>
-    <p class="tip">Share this partner link: <a id="shareUrl"></a></p>
-    <button id="botBtn">🤖 Play with a bot partner</button>
-    <p class="tip">The bot plays the other role decently — perfect for testing solo.
-       A human can take over from it at any time.</p>
-  </div>
-  <div class="panel hidden" id="pausePanel">
-    <h1>The colony is resting</h1>
-    <p class="sub">Take a breath, compare plans, and resume when both players are ready.</p>
-    <button id="resumeBtn">▶ Resume colony</button>
-  </div>
-  <div class="panel hidden" id="gameover">
-    <h1>The colony has fallen</h1>
-    <p class="sub" id="overMsg"></p>
-    <button id="restartBtn">Start a new colony</button>
-  </div>
-</div>
 
-<script src="client.js"></script>
+      <div class="season-clock">
+        <span id="seasonPill">Spring · Year 1</span>
+        <div id="seasonBar" aria-hidden="true"><div id="seasonFill"></div></div>
+      </div>
+
+      <div class="colony-readout">
+        <span id="antInfo">🐜 8</span>
+        <div class="growth-track"><div id="growthFill"></div></div>
+      </div>
+
+      <span id="flowInfo" class="soft-pill">The colony is waking…</span>
+      <span id="scoreInfo" class="score-pill">✦ 80</span>
+
+      <div class="top-actions">
+        <span id="roleInfo"></span>
+        <button id="pauseBtn" class="icon-button" title="Pause the shared colony" aria-label="Pause the shared colony">Ⅱ</button>
+        <button id="muteBtn" class="icon-button" title="Toggle sound" aria-label="Toggle sound">♪</button>
+      </div>
+    </header>
+
+    <section id="bloomBar" class="rolebar bloom-bar hidden" aria-label="Bloom controls">
+      <div class="role-title">
+        <span class="role-orb bloom-orb">✿</span>
+        <span><b>Bloom</b><small>tend the meadow</small></span>
+      </div>
+      <div id="needInfo" class="task-card"><small>Burrow is hoping for</small><b>🍃 leaves</b></div>
+      <div id="routeInfo" class="meter-card"><small>Scent trails</small><b>0 / 3</b></div>
+      <button id="plantBtn" class="primary-action"><span>🌰</span><span>Root a patch<small id="seedCount">1 ready</small></span></button>
+      <p class="role-hint"><b>Each trail sends one forager.</b> Keep a steady mix or follow Burrow’s request.</p>
+    </section>
+
+    <section id="burrowBar" class="rolebar burrow-bar hidden" aria-label="Burrow controls">
+      <div class="role-title">
+        <span class="role-orb burrow-orb">⌂</span>
+        <span><b>Burrow</b><small>grow the nest</small></span>
+      </div>
+      <div id="pantryInfo" class="pantry" aria-label="Shared pantry"></div>
+      <button id="focusBtn" class="focus-action"><span>Hum</span><b>🍄 Gardens</b></button>
+      <div id="roomInfo" class="meter-card"><small>Chambers</small><b>2 / 3</b></div>
+      <div class="room-tools" role="group" aria-label="Room type">
+        <button class="room-tool active" data-tool="garden"><span>🍄</span><span>Garden<small>costs 2🍃</small></span></button>
+        <button class="room-tool" data-tool="nursery"><span>♡</span><span>Nursery<small>costs 2🍯</small></span></button>
+      </div>
+      <p class="role-hint"><b>Cluster gardens.</b> Nurseries thrive beside gardens and the hearth. Shift the hum as needs change.</p>
+    </section>
+
+    <main id="stage" class="stage">
+      <canvas id="view" width="1000" height="620" aria-label="Bloom and Burrow game world"></canvas>
+      <div id="canvasPrompt" class="canvas-prompt hidden"></div>
+    </main>
+  </div>
+
+  <div id="toasts" aria-live="polite"></div>
+  <div id="coach" class="coach hidden"><span class="coach-ant">🐜</span><span id="coachText"></span><button id="coachSkip" title="Hide this hint" aria-label="Hide this hint">×</button></div>
+  <div id="postcard" class="postcard hidden"></div>
+
+  <div id="overlay" class="overlay">
+    <section class="panel lobby-panel" id="lobby">
+      <div class="eyebrow">A tiny world for two</div>
+      <div class="lobby-mark" aria-hidden="true"><span>✿</span><span>🐜</span><span>⌂</span></div>
+      <h1>Bloom <i>&amp;</i> Burrow</h1>
+      <p class="lede">Grow one cozy ant colony from two sides of the soil.</p>
+
+      <div class="roles">
+        <article class="rolecard bloom">
+          <div class="card-icon">✿</div>
+          <div>
+            <span class="card-kicker">Above the soil</span>
+            <h2>Play Bloom</h2>
+            <p>Open scent trails to flowers and fallen leaves. Plant the seeds your partner sends up.</p>
+          </div>
+          <button id="joinBloom">Tend the meadow <span>→</span></button>
+          <p class="taken hidden" id="bloomTaken">Already tended</p>
+        </article>
+
+        <article class="rolecard burrow">
+          <div class="card-icon">⌂</div>
+          <div>
+            <span class="card-kicker">Below the soil</span>
+            <h2>Play Burrow</h2>
+            <p>Grow fungus gardens and warm nurseries. Send seeds up as the colony fills with ants.</p>
+          </div>
+          <button id="joinBurrow">Grow the burrow <span>→</span></button>
+          <p class="taken hidden" id="burrowTaken">Already tended</p>
+        </article>
+      </div>
+
+      <p class="cozy-note"><span>☕</span><span><b>Nothing can die.</b> The colony waits when you leave and hums along when you return.</span></p>
+      <p class="chronicle hidden" id="chronicleLine"></p>
+    </section>
+
+    <section class="panel waiting-panel hidden" id="waiting">
+      <div class="waiting-ants" aria-hidden="true">🐜···🐜</div>
+      <h1>One more pair of paws</h1>
+      <p class="lede">Your colony will stir as soon as your partner arrives.</p>
+      <div class="share-box">
+        <small>Partner link</small>
+        <a id="shareUrl"></a>
+        <button id="copyBtn">Copy link</button>
+      </div>
+      <div class="or"><span>or</span></div>
+      <button id="botBtn" class="bot-button">Invite a gentle bot partner</button>
+      <p class="microcopy">A person can take over from the bot at any time.</p>
+    </section>
+
+    <section class="panel pause-panel hidden" id="pausePanel">
+      <div class="rest-mark">☾</div>
+      <h1>The colony is resting</h1>
+      <p class="lede">Take your time. Everything will be right where you left it.</p>
+      <button id="resumeBtn">Wake the colony</button>
+    </section>
+
+    <section class="panel hidden" id="gameover">
+      <h1>The colony is resting</h1>
+      <p id="overMsg"></p>
+      <p id="bestLine"></p>
+      <button id="restartBtn">Begin again</button>
+    </section>
+  </div>
+
+  <script src="client.js"></script>
 </body>
 </html>

@@ -1,146 +1,74 @@
-// Feel metrics — does the underground actually give Burrow interesting choices?
-//
-// The balance harness answers "does the colony survive and grow?". This answers
-// the different question the v10 nest redesign is aimed at: "is the player making
-// varied decisions in a space they actually use, or performing a two-address
-// ritual?" Run it before and after a mechanic change and compare.
-//
-// Usage: node feel.js [maxYears] [runs]
+// Feel metrics for v15 "the little hum".
+// Measures whether the shared loop stays visible and whether both players keep
+// making a small number of meaningful actions rather than fighting upkeep.
+// Usage: node feel.js [years] [runs]
 
 'use strict';
 
 const game = require('./game');
-const { createGame, tick, GRID } = game;
-
-const MAX_YEARS = +(process.argv[2] || 8);
-const RUNS = +(process.argv[3] || 10);
-const DT = 0.05;
-
-// Count commands by type without touching game.js. bot.js destructures
-// `command` at load time, so the wrapper must be installed on the module
-// export BEFORE the bot is first required — hence the require() below it.
-const realCommand = game.command;
-let cmdCounts = {};
-game.command = function countingCommand(g, role, cmd) {
-  if (role === 'burrow' && cmd && cmd.type) {
-    cmdCounts[cmd.type] = (cmdCounts[cmd.type] || 0) + 1;
-  }
-  return realCommand(g, role, cmd);
-};
 const bot = require('./bot');
 
-// Shannon entropy over a distribution, normalised 0..1 against a perfectly
-// even spread of the same number of options. High = varied play, low = ritual.
-function evenness(counts) {
-  const vals = Object.values(counts).filter(n => n > 0);
-  const total = vals.reduce((a, b) => a + b, 0);
-  if (total === 0 || vals.length <= 1) return 0;
-  let h = 0;
-  for (const n of vals) { const p = n / total; h -= p * Math.log(p); }
-  return h / Math.log(vals.length);
-}
+const YEARS = +(process.argv[2] || 5);
+const RUNS = +(process.argv[3] || 8);
+const DT = 0.05;
 
 function run() {
-  cmdCounts = {};
-  const g = createGame();
-  const sb = bot.newBotState(), su = bot.newBotState();
+  const g = game.createGame();
+  const bloom = bot.newBotState();
+  const burrow = bot.newBotState();
+  let t = 0;
+  let roomActive = 0;
+  let meadowMoving = 0;
+  let bothHalves = 0;
+  let firstRoute = null;
+  let firstRoom = null;
+  let firstBirth = null;
+  const startRooms = game.roomCount(g);
 
-  const queenRows = {};        // row -> seconds
-  const occupiedCells = new Set();
-  let sampleAcc = 0, simT = 0;
-  // the headline number for the warm-nest design: how many degrees above bare
-  // earth the colony keeps its own queen. This is climate the players MADE.
-  let madeSum = 0, madeN = 0, coldSum = 0;
+  while (g.year <= YEARS) {
+    bot.act(g, 'bloom', bloom, DT);
+    bot.act(g, 'burrow', burrow, DT);
+    game.tick(g, DT);
+    t += DT;
 
-  while (!g.gameOver && g.year <= MAX_YEARS) {
-    bot.act(g, 'bloom', sb, DT);
-    bot.act(g, 'burrow', su, DT);
-    tick(g, DT);
-    simT += DT; sampleAcc += DT;
-    if (sampleAcc >= 1) {
-      sampleAcc = 0;
-      queenRows[g.queenCell.r] = (queenRows[g.queenCell.r] || 0) + 1;
-      if (game.cellT) {
-        const qt = game.cellT(g, g.queenCell.c, g.queenCell.r);
-        madeSum += qt - game.earthT(g, g.queenCell.r);
-        coldSum += qt;
-        madeN++;
-      }
-    }
+    const roomOn = g.grid.flat().some(cell => cell.kind && cell.active);
+    const meadowOn = g.ants.some(ant => ant.side === 'out' && ant.state !== 'idleOut');
+    if (roomOn) roomActive += DT;
+    if (meadowOn) meadowMoving += DT;
+    if (roomOn && meadowOn) bothHalves += DT;
+    if (firstRoute === null && g.edges.length) firstRoute = t;
+    if (firstRoom === null && game.roomCount(g) > startRooms) firstRoom = t;
+    if (firstBirth === null && g.stats.births) firstBirth = t;
   }
-  for (let r = 0; r < GRID.rows; r++) {
-    for (let c = 0; c < GRID.cols; c++) if (g.grid[r][c].dug) occupiedCells.add(c + ',' + r);
-  }
-  // Bloom's network shape: arteries = children of the dock; a healthy v12 tree
-  // radiates (several arteries, shallow) instead of daisy-chaining (one, deep).
-  let arteries = 0; const depth = { 0: 0 }; let maxDepth = 0;
-  {
-    const ids = Object.keys(g.parent).map(Number);
-    for (const id of ids) if (g.parent[id] === 0) arteries++;
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const id of ids) {
-        const p = g.parent[id];
-        if (p !== null && depth[p] !== undefined && depth[id] === undefined) {
-          depth[id] = depth[p] + 1; maxDepth = Math.max(maxDepth, depth[id]); changed = true;
-        }
-      }
-    }
-  }
-
-  const rowSamples = Object.values(queenRows).reduce((a, b) => a + b, 0) || 1;
-  const sortedRows = Object.entries(queenRows).sort((a, b) => b[1] - a[1]);
-  const top2 = sortedRows.slice(0, 2).reduce((n, [, c]) => n + c, 0);
 
   return {
-    died: g.gameOver, year: g.year, ants: g.ants.length,
-    // "ritual index": share of the game the queen spends in her two favourite
-    // rows. 1.0 = she has two addresses and nothing else matters.
-    ritual: top2 / rowSamples,
-    rowsUsed: Object.keys(queenRows).length,
-    rowSpread: evenness(queenRows),
-    cellsDug: occupiedCells.size,
-    cmdMix: { ...cmdCounts },
-    cmdEvenness: evenness(cmdCounts),
-    cmdTypes: Object.keys(cmdCounts).length,
-    warmthMade: madeN ? madeSum / madeN : 0,
-    queenAvgT: madeN ? coldSum / madeN : 0,
-    arteries, maxDepth,
+    ants: g.ants.length,
+    firstRoute: firstRoute || t,
+    firstRoom: firstRoom || t,
+    firstBirth: firstBirth || t,
+    roomUptime: roomActive / t,
+    meadowUptime: meadowMoving / t,
+    sharedUptime: bothHalves / t,
+    bloomActions: g.stats.cmds.bloom / (t / 60),
+    burrowActions: g.stats.cmds.burrow / (t / 60),
+    giftsUp: g.stats.flowersPlanted,
+    giftsDown: g.stats.delivered,
   };
 }
 
-const rs = [];
-for (let i = 0; i < RUNS; i++) rs.push(run());
-const avg = (f) => rs.reduce((n, r) => n + f(r), 0) / rs.length;
+const results = Array.from({ length: RUNS }, run);
+const avg = fn => results.reduce((sum, item) => sum + fn(item), 0) / results.length;
 
-// aggregate the command mix across runs
-const mix = {};
-for (const r of rs) for (const [k, v] of Object.entries(r.cmdMix)) mix[k] = (mix[k] || 0) + v;
-const mixTotal = Object.values(mix).reduce((a, b) => a + b, 0) || 1;
-
-console.log(`=== feel metrics · ${RUNS} runs x ${MAX_YEARS} years ===`);
-console.log(`survived            ${rs.filter(r => !r.died).length}/${RUNS}`);
-console.log(`ants (end)          ${avg(r => r.ants).toFixed(1)}`);
+console.log(`=== little-hum feel · ${RUNS} runs × ${YEARS} years ===`);
+console.log(`end colony          ${avg(r => r.ants).toFixed(1)} ants`);
+console.log(`first trail         ${avg(r => r.firstRoute).toFixed(1)}s`);
+console.log(`first new room      ${avg(r => r.firstRoom).toFixed(1)}s`);
+console.log(`first birth         ${avg(r => r.firstBirth).toFixed(1)}s`);
 console.log('');
-console.log('-- climate the colony MADE for itself --');
-console.log(`warmth made        +${avg(r => r.warmthMade).toFixed(1)}°   (queen's room vs bare earth — this is the players' doing)`);
-console.log(`queen's room       ${avg(r => r.queenAvgT).toFixed(1)}°  average over the whole game`);
+console.log(`meadow moving       ${(avg(r => r.meadowUptime) * 100).toFixed(1)}%`);
+console.log(`rooms working       ${(avg(r => r.roomUptime) * 100).toFixed(1)}%`);
+console.log(`both humming        ${(avg(r => r.sharedUptime) * 100).toFixed(1)}%`);
 console.log('');
-console.log('-- the trail network (v12: crowds punish the chain) --');
-console.log(`arteries            ${avg(r => r.arteries).toFixed(1)}   (trunks leaving the pit; 1 = the old degenerate chain)`);
-console.log(`max tree depth      ${avg(r => r.maxDepth).toFixed(1)}`);
-console.log('');
-console.log('-- is the space actually used? --');
-console.log(`RITUAL INDEX        ${(100 * avg(r => r.ritual)).toFixed(1)}%   (queen's time in her top-2 rows; lower = livelier)`);
-console.log(`queen rows used     ${avg(r => r.rowsUsed).toFixed(1)} of ${GRID.rows}`);
-console.log(`queen row spread    ${avg(r => r.rowSpread).toFixed(3)}   (0 = one address, 1 = uses depth evenly)`);
-console.log(`cells dug           ${avg(r => r.cellsDug).toFixed(1)} of ${GRID.rows * GRID.cols}`);
-console.log('');
-console.log('-- is Burrow making varied decisions? --');
-console.log(`command types       ${avg(r => r.cmdTypes).toFixed(1)}`);
-console.log(`command evenness    ${avg(r => r.cmdEvenness).toFixed(3)}   (0 = one verb spammed, 1 = balanced play)`);
-console.log('command mix:');
-for (const [k, v] of Object.entries(mix).sort((a, b) => b[1] - a[1])) {
-  console.log(`   ${k.padEnd(12)} ${String(v).padStart(6)}  ${(100 * v / mixTotal).toFixed(1).padStart(5)}%`);
-}
+console.log(`Bloom actions/min   ${avg(r => r.bloomActions).toFixed(1)}`);
+console.log(`Burrow actions/min  ${avg(r => r.burrowActions).toFixed(1)}`);
+console.log(`handoffs down/up    ${avg(r => r.giftsDown).toFixed(0)} goods / ${avg(r => r.giftsUp).toFixed(1)} rooted gifts`);

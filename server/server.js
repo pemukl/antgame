@@ -8,7 +8,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { createGame, tick, command, publicState } = require('./game');
+const { createGame, tick, command, publicState, score, colonyTier } = require('./game');
 const bot = require('./bot');
 
 const PORT = process.env.PORT || 8420;
@@ -21,6 +21,25 @@ const DEMO = !!process.env.DEMO;
 const SPEED = Math.max(0.1, +(process.env.SPEED || 1));
 
 let game = createGame();
+
+// ---- the chronicle: what this pair has grown together, across sessions ----
+// One tiny JSON file (only /home/node persists redeploys — this is under it).
+// It exists for exactly one feeling: opening the lobby tomorrow and seeing
+// "best colony so far" — a record you both hold, asking to be outgrown.
+const CHRON_PATH = path.join(__dirname, 'chronicle.json');
+let chronicle = { colonies: 0, best: { score: 0, year: 0, ants: 0, tier: '' }, lastPlayed: null };
+try { chronicle = { ...chronicle, ...JSON.parse(fs.readFileSync(CHRON_PATH, 'utf8')) }; } catch (e) { /* first dawn */ }
+function chronicleUpdate(final) {
+  const b = chronicle.best;
+  const sc = score(game);
+  if (sc > b.score) {
+    chronicle.best = { score: sc, year: game.year, ants: game.ants.length, tier: colonyTier(game.ants.length) };
+  }
+  if (final) chronicle.colonies++;
+  chronicle.lastPlayed = new Date().toISOString().slice(0, 10);
+  try { fs.writeFileSync(CHRON_PATH, JSON.stringify(chronicle)); } catch (e) { /* disk hiccup — next time */ }
+}
+let prevYear = 1, prevOver = false;
 let manualPaused = false;
 // role -> { token, res (open SSE response or null), joinedAt, everConnected }
 //        | { bot: true }   — a bot partner playing that role
@@ -30,8 +49,6 @@ let manualPaused = false;
 // role takes over from the bot.
 const players = { bloom: null, burrow: null };
 const botStates = { bloom: null, burrow: null };
-let wasBothConnected = false;
-let lastPairToast = 0;
 const JOIN_GRACE_MS = 10000;
 
 const MIME = {
@@ -55,8 +72,6 @@ function roleStatus(role) {
 function addBot(role) {
   players[role] = { bot: true };
   botStates[role] = bot.newBotState();
-  game.toasts.push({ id: Date.now(), msg: `A 🤖 bot has taken over ${role.toUpperCase()} — a human can join anytime.`, bad: false, role: 'all' });
-  if (game.toasts.length > 12) game.toasts.shift();
 }
 function roleByToken(token) {
   if (!token) return null;   // bots have no token — never match them
@@ -115,6 +130,7 @@ const server = http.createServer(async (req, res) => {
     if (body.type === 'restart') {
       if (game.gameOver) {
         game = createGame();
+        prevYear = 1; prevOver = false;
         manualPaused = false;
         for (const r of ['bloom', 'burrow']) if (players[r] && players[r].bot) botStates[r] = bot.newBotState();
       }
@@ -164,6 +180,7 @@ const server = http.createServer(async (req, res) => {
       roles: { bloom: roleStatus('bloom'), burrow: roleStatus('burrow') },
       gameOver: game.gameOver,
       edges: game.edges.length, ants: game.ants.length, // handy for headless tests
+      chronicle,
     });
   }
 
@@ -185,12 +202,6 @@ setInterval(() => {
   // run when both seats are filled AND at least one is a live human
   const anyHuman = connected('bloom') || connected('burrow');
   const both = DEMO ? anyHuman : (sb !== 'free' && su !== 'free' && anyHuman);
-  if (both && !wasBothConnected && !game.gameOver && Date.now() - lastPairToast > 30000) {
-    lastPairToast = Date.now();
-    game.toasts.push({ id: Date.now(), msg: 'Both players connected — the colony stirs!', bad: false, role: 'all' });
-    if (game.toasts.length > 12) game.toasts.shift();
-  }
-  wasBothConnected = both;
   if (both && !manualPaused && !game.gameOver) {
     // SPEED fast-forwards by running whole sub-ticks — same fidelity as 1×
     for (let i = 0; i < Math.round(SPEED) && !game.gameOver; i++) {
@@ -202,9 +213,14 @@ setInterval(() => {
     }
   }
 
+  if (game.year !== prevYear) { prevYear = game.year; chronicleUpdate(false); }
+  if (game.gameOver && !prevOver) chronicleUpdate(true);
+  prevOver = game.gameOver;
+
   const state = publicState(game);
   state.waiting = !both;
   state.paused = manualPaused;
+  state.chronicle = chronicle;
   state.roles = { bloom: sb, burrow: su };
   const msg = `data: ${JSON.stringify(state)}\n\n`;
   for (const role of ['bloom', 'burrow']) {

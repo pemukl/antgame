@@ -1,111 +1,99 @@
-// Headless balance harness with fun-proxy metrics (PLAN.md Phase 0).
-// Usage: node harness.js [maxYears] [runs] [mode]
-//   mode: both (default) | lazybloom | lazyburrow
-// Prints a season-by-season log for the first run, then a summary:
-// survival, growth curve, actions/min per role, idle seasons, danger time.
+// Headless balance harness for v15 "the little hum".
+// Usage: node harness.js [years] [runs] [mode]
+// mode: both (default) | lazybloom | lazyburrow
 
 'use strict';
 
-const { createGame, tick, storeTotals, stockCaps, score, GRID } = require('./game');
+const {
+  createGame,
+  tick,
+  score,
+  SEASONS,
+  routeCap,
+  roomCap,
+  roomCount,
+  resourceNeed,
+} = require('./game');
 const bot = require('./bot');
 
-const MAX_YEARS = +(process.argv[2] || 8);
+const MAX_YEARS = +(process.argv[2] || 6);
 const RUNS = +(process.argv[3] || 1);
 const MODE = process.argv[4] || 'both';
 const DT = 0.05;
 
-function gardenInfo(g) {
-  let n = 0, ripe = 0, growing = 0;
-  for (const row of g.grid) for (const cell of row) {
-    if (cell.kind !== 'garden') continue;
-    n++;
-    if (cell.gs >= 4) ripe++;
-    else if (cell.gs > 0) growing++;
-  }
-  return { n, ripe, growing };
+function kindCount(g, kind) {
+  return g.grid.flat().filter(cell => cell.kind === kind).length;
 }
 
 function run(verbose) {
   const g = createGame();
-  const sb = bot.newBotState(), su = bot.newBotState();
-  let lastSeason = -1;
+  const bloom = bot.newBotState();
+  const burrow = bot.newBotState();
   let simT = 0;
-  // idle-season tracking: commands issued per role per season
-  const idle = { bloom: 0, burrow: 0 };
-  let seasonStartCmds = { bloom: 0, burrow: 0 };
-  const closeSeason = () => {
-    for (const role of ['bloom', 'burrow']) {
-      if (g.stats.cmds[role] - seasonStartCmds[role] < 3) idle[role]++;
-    }
-    seasonStartCmds = { bloom: g.stats.cmds.bloom, burrow: g.stats.cmds.burrow };
-  };
+  let lastSeason = -1;
+  let activeRoomSeconds = 0;
+  let flowSeconds = 0;
 
-  while (!g.gameOver && g.year <= MAX_YEARS) {
-    if (g.seasonIdx !== lastSeason) {
-      if (lastSeason >= 0) closeSeason();
-      lastSeason = g.seasonIdx;
-      if (verbose) {
-        const t = storeTotals(g);
-        const gi = gardenInfo(g);
-        const flowers = g.sources.filter(s => s.planted && !s.dead).length;
-        console.log(
-          `Y${g.year} ${['Spring','Summer','Autumn','Winter'][g.seasonIdx].padEnd(6)} ` +
-          `ants=${String(g.ants.length).padStart(2)} eggs=${g.eggs.length} ` +
-          `🍯${String(t.sugar).padStart(2)} 🥩${String(t.protein).padStart(2)}/${stockCaps(g)} ` +
-          `dock=${g.dock.sugar}+${g.dock.protein} 🌰${g.seedStore}+${g.ledge} ` +
-          `gardens=${gi.n}(${gi.growing}▲${gi.ripe}✓) flowers=${flowers} ` +
-          `edges=${g.edges.length} works=${g.works.filter(w => w.built).length} ` +
-          `qHP=${Math.round(g.queenHP)} q@(${g.queenCell.c},${g.queenCell.r}) ⭐${score(g)}`);
-      }
-    }
-    if (MODE !== 'lazybloom') bot.act(g, 'bloom', sb, DT);
-    if (MODE !== 'lazyburrow') bot.act(g, 'burrow', su, DT);
+  while (g.year <= MAX_YEARS) {
+    if (MODE !== 'lazybloom') bot.act(g, 'bloom', bloom, DT);
+    if (MODE !== 'lazyburrow') bot.act(g, 'burrow', burrow, DT);
     tick(g, DT);
     simT += DT;
+
+    if (g.grid.flat().some(cell => cell.kind && cell.active)) activeRoomSeconds += DT;
+    if (g.ants.some(ant => ant.carry) || g.dock.nectar + g.dock.leaves > 0) flowSeconds += DT;
+
+    if (g.seasonIdx !== lastSeason) {
+      lastSeason = g.seasonIdx;
+      if (verbose) {
+        console.log(
+          `Y${g.year} ${SEASONS[g.seasonIdx].name.padEnd(6)} ` +
+          `🐜${String(g.ants.length).padStart(3)} ` +
+          `pantry 🍯${String(g.store.nectar).padStart(3)} 🍃${String(g.store.leaves).padStart(3)} 🍄${String(g.store.fungus).padStart(3)} ` +
+          `trails ${g.edges.length}/${routeCap(g)} · rooms ${roomCount(g)}/${roomCap(g)} ` +
+          `(🍄${kindCount(g, 'garden')} ♡${kindCount(g, 'nursery')}) · ` +
+          `seeds ${g.seedStore}+${g.ledge} · wants ${resourceNeed(g)}`);
+      }
+    }
   }
-  closeSeason();
-  const minutes = simT / 60;
-  const res = {
-    died: g.gameOver, year: g.year, msg: g.overMsg, ants: g.ants.length,
-    score: score(g), milestones: g.milestone,
-    harvests: g.stats.gardenHarvests, planted: g.stats.flowersPlanted,
-    antsByYear: g.stats.antsByYear.slice(),
+
+  const result = {
+    ants: g.ants.length,
+    score: score(g),
+    curve: g.stats.antsByYear.slice(),
+    births: g.stats.births,
+    harvests: g.stats.gardenHarvests,
+    planted: g.stats.flowersPlanted,
+    delivered: g.stats.delivered,
+    focusChanges: g.stats.focusChanges,
+    rooms: roomCount(g),
+    trails: g.edges.length,
+    roomUptime: activeRoomSeconds / simT,
+    flowUptime: flowSeconds / simT,
     cmdsPerMin: {
-      bloom: +(g.stats.cmds.bloom / minutes).toFixed(1),
-      burrow: +(g.stats.cmds.burrow / minutes).toFixed(1),
+      bloom: g.stats.cmds.bloom / (simT / 60),
+      burrow: g.stats.cmds.burrow / (simT / 60),
     },
-    idle, dangerT: +g.stats.dangerT.toFixed(1),
   };
+
   if (verbose) {
-    console.log(g.gameOver
-      ? `DEAD Y${g.year}: ${g.overMsg}`
-      : `SURVIVED ${MAX_YEARS} years — ants=${g.ants.length} ⭐${res.score}`);
-    console.log(`growth: ants by year = [${res.antsByYear.join(', ')}]`);
-    console.log(`fun proxies: cmds/min bloom=${res.cmdsPerMin.bloom} burrow=${res.cmdsPerMin.burrow} · ` +
-      `idle seasons bloom=${idle.bloom} burrow=${idle.burrow} · queen-danger ${res.dangerT}s · ` +
-      `milestones=${res.milestones} harvests=${res.harvests} planted=${res.planted}`);
+    console.log(`COMPLETED ${MAX_YEARS} years — 🐜${result.ants} · ✦${result.score}`);
+    console.log(`growth: [${result.curve.join(', ')}]`);
+    console.log(
+      `hum: room uptime ${(result.roomUptime * 100).toFixed(0)}% · visible flow ${(result.flowUptime * 100).toFixed(0)}% · ` +
+      `${result.delivered} deliveries · ${result.harvests} harvests · ${result.births} births`);
+    console.log(
+      `actions/min: Bloom ${result.cmdsPerMin.bloom.toFixed(1)} · Burrow ${result.cmdsPerMin.burrow.toFixed(1)} ` +
+      `(layout and focus are the decisions)`);
   }
-  return res;
+  return result;
 }
 
-const results = [];
-for (let i = 0; i < RUNS; i++) results.push(run(i === 0));
+const results = Array.from({ length: RUNS }, (_, i) => run(i === 0));
 if (RUNS > 1) {
-  const survived = results.filter(r => !r.died);
-  console.log(`\n=== ${MODE}: ${survived.length}/${RUNS} runs survived ${MAX_YEARS} years ===`);
-  for (const r of results.filter(x => x.died)) console.log(`  died Y${r.year}: ${r.msg}`);
-  if (survived.length) {
-    const avg = (f) => (survived.reduce((n, r) => n + f(r), 0) / survived.length).toFixed(1);
-    console.log(`avg: ⭐${avg(r => r.score)} ants=${avg(r => r.ants)} milestones=${avg(r => r.milestones)} ` +
-      `harvests=${avg(r => r.harvests)} planted=${avg(r => r.planted)} danger=${avg(r => r.dangerT)}s`);
-    console.log(`avg idle seasons: bloom=${avg(r => r.idle.bloom)} burrow=${avg(r => r.idle.burrow)} · ` +
-      `cmds/min: bloom=${avg(r => r.cmdsPerMin.bloom)} burrow=${avg(r => r.cmdsPerMin.burrow)}`);
-    const maxYears = Math.max(...survived.map(r => r.antsByYear.length));
-    const curve = [];
-    for (let y = 0; y < maxYears; y++) {
-      const vals = survived.filter(r => r.antsByYear.length > y).map(r => r.antsByYear[y]);
-      curve.push((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(0));
-    }
-    console.log(`avg growth curve: [${curve.join(', ')}]`);
-  }
+  const avg = fn => (results.reduce((sum, item) => sum + fn(item), 0) / results.length).toFixed(1);
+  console.log(`\n=== ${MODE} · ${RUNS} runs × ${MAX_YEARS} years ===`);
+  console.log(`avg 🐜${avg(r => r.ants)} · ✦${avg(r => r.score)} · rooms ${avg(r => r.rooms)} · trails ${avg(r => r.trails)}`);
+  console.log(`avg room uptime ${avg(r => r.roomUptime * 100)}% · flow uptime ${avg(r => r.flowUptime * 100)}%`);
+  console.log(`avg growth: [${results[0].curve.map((_, year) => avg(r => r.curve[year] || r.ants)).join(', ')}]`);
 }

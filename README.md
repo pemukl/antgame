@@ -1,80 +1,57 @@
-# Bloom & Burrow (antgame)
-Two player asymmetric, cozy, seasonal city building
+# Bloom & Burrow
 
-## How it plays
-Two players grow one ant colony through separate screens, joined by a single **dock**. Everything one player produces, the other puts to use — neither loop runs alone.
+A cozy two-player ant-colony simulation. One player tends the meadow, the
+other shapes the burrow, and everything they make crosses the same little dock.
 
-**Bloom** builds the living road network above. Tap the pit, tap a source (or drag between nodes): a permanent trail. Trails form a tree rooted at the dock, and ants harvest at every node they pass, one 🍯 and one 🥩 at a time. Your scarce currency is **trail segments**, and they buy two different things at once: **reach** (the rich far feasts) and **flow** — because a crowded trail runs slow. Too many ants on one artery bunch up and everyone dawdles (the trail blushes amber and its marching dots crawl; never blocked, only slow). So the tree that snakes everything down one clever trunk starves at scale, and a colony that keeps growing keeps outgrowing its own roads: the network you refine is never finished, only breathing. Depleted sources stand as dead husks until you prune and re-parent around them; rain muddies the trails, winter pauses foraging — but nothing you build is ever erased. Best of all, you can **plant seeds** into flowers: renewable nectar that regrows every spring, placed exactly where your network wants its next junction.
+## The whole game
 
-Bloom also has hands on the **nest's weather**. Spend a 🌰 on a **weatherwork** instead of a flower — that's the choice every seed asks. A 💧 **channel** dug near the pit holds the damp line *down*, sheltering Burrow's deep winter wing through the melt; 🌿 **shade** raised over the meadow keeps the summer drought from baking the shallow chambers (and keeps your flowers growing through it). Works are permanent, like your trails. You see the forecast; works are how you act on it *for your partner* — and Burrow watches the damp line stop short and reads "held back by Bloom's channels."
+**Bloom** commits one forager to each open scent trail. The eight meadow
+patches are permanent, so trails are calm routing decisions rather than
+disposable chores. Rare root-seeds from Burrow permanently enlarge and speed
+up a chosen flower or leaf patch.
 
-**The nest makes its own warmth.** There is no frost line to obey any more. Every cell of the burrow has a real temperature, and the colony *produces* it: each worker indoors is a little stove, the queen is the hearth, and a growing fungus bed smoulders like compost. Open tunnels bleed heat to the sky, packed earth holds it in — so a snug, compact nest full of company glows amber while a sprawling one with a long shaft to the surface goes blue and still. Brood grows at the speed of its own room (a warm nursery races, a chilly one only dawdles — it never dies), fungus wants mild and dry, and the queen only suffers if you let her get genuinely cold or leave her sitting in the damp. The winter move is no longer "carry her down"; it's **bring everyone home and huddle**. You can read the whole thing at a glance, because the floor of every room is coloured by how warm it is.
+**Burrow** places two kinds of chamber:
 
-**Burrow** farms the underside. Seed fungus **gardens** (1🍯+1🥩 compost), watch them ripen through four visible stages, tap to harvest protein — and every second harvest yields a 🌰 seed that workers carry out to the dock ledge for Bloom. Ferried protein turns into eggs beside the queen; hungry eggs raise a 🍼 and you tap-feed them from the stores, Harvest-Moon style. The nest's climate is the warmth you make (above) plus one honest ruler: 💧 **damp** rising with the spring melt, which Bloom's channels hold back for you. Stores left in the wet leak, fungus sulks there, and a queen parked in it is unhappy. Outside the good ranges things stall and wilt — only a queen left genuinely cold or wet for far too long can die.
+- 🍄 **Gardens** turn 🍃 leaves into 🍄 fungus and slowly shape root-seeds.
+- ♡ **Nurseries** turn 🍯 nectar + 🍄 fungus into new ants.
 
-Both worlds run on one seasonal clock, and only Bloom sees the forecast — calling out the winter and the melt (📢 Warn) is Burrow's only warning, and a warned colony works faster all season. Growth is the score: every milestone (10, 14, 18, 24 ants, then every +8) unlocks more trail segments and garden slots, and each spring a shared **postcard** shows what you grew together — ants raised, gardens harvested, flowers planted. There is no other clock. Grow the colony; that's the game.
+The nest has one shared production **Hum**. Focusing gardens speeds every
+garden while nurseries soften their pace; focusing nurseries reverses that
+rhythm. Placement matters too: gardens strengthen neighbouring gardens, while
+nurseries thrive beside gardens and the warm hearth.
 
-## Target group:
-- Couples / Friends that want to build something enjoyable with depth together
-- Niche: Cozy x Coop x Colony
+Rooms work automatically—there is nothing to tend one click at a time. More
+ants unlock a few more foragers and chamber spaces, so the shared loop stays
+small and readable:
 
-## The players two worlds connected by dock:
-Outside / *Bloom* (Player 1):
-- landscape architect (farming, terrain, and routes) 
-- verbs: scout, route workers, allocate, assign, herd, mob, recall
-- structural, expansive, exploratory
-- Invests labor into foraging and farming to have more resources later.
-- UI: birds eye map with protein and nektar sources, water holes, plants
-- structures added by ants: pheromone trails, drainage channels, shading structures, planted seeds
+`trails → ingredients → gardens → roots → stronger patches → nurseries → ants`
 
-Inside / *Burrow* (Player 2):
-- quatermaster (ratios, brood timing, rationing, economics)
-- verbs: hoard, route resources, dig, shelter, breed, tend queen
-- allocative, resilient, engine building
-- Invests labor into breeding to have more workforce later.
-- UI: vertical cut through the anthill with different tunnels and chambers
-- structures: Nursery, Laboratory, Stockpiles, tunnels, funghus plantation
+There are no death spirals or upkeep traps. A room without an ingredient rests
+and shows what it wants. Winter brings the foragers home and makes the nest hum
+faster. The simulation pauses whenever either human is away.
 
-## The development stages (can also be researched in different order by Burrow):
-1. *Minors*: the all-purpose worker. Foraging, transporting sugar and protein, brood care, fungus tending. (The whole game in miniature: just minors and the dock.)
-2. *Two foods*: protein vs. sugar split, the first inbound tradeoff.
-3. *Bigs*: draft animals, individually controllable. Haul whole carcasses, crack tough seeds, dig chambers, transports aphids, cuts leaves. Introduces the outbound caste-ratio bet (every big is raised instead of several minors and eats more. Muscle traded for throughput) and deployment (which heavy job, which herd to guard).
-4. *Aphid* dairy: Scout and found aphid colonies on leaves. The renewable, efficient but fragile nektar source. Little bit nomads, walk the herd to fresh stems when one is tapped out. Eggs must be stored underground over winter or when herd is killed by flood / heatwave.
-5. *Repletes*: living storage units and more efficient transport vehicles.
-6. *Fungus* farming: the leafcutting production line. Plant and harvest leaves that can be chewed up and used to farm funghi under ground as a renewable protein source.
+## Play locally
 
-## The seasons:
-*Spring*: Wake, Build up, favorable for reproduction
-- Friendly sun
-- Bloom: Forage carcasses, Build up agriculture infrastructure, harvest some leaves
-- Burrow: Floods from below, can be shielded. 
+```sh
+node server/server.js
+```
 
-*Summer*: Full swing, most efficient for workers and farming
-- Sun. Maybe some droughts that can evaporate trails or kill crop if not sheltered from sun. Burrow can dry out from above, 
-- Bloom: Nurish and protect Animals from sun, maybe give them water, dig trenches to prepare for the flood.
-- Burrow: Build water ecosystem against drought. Cultivate funghi, do research to advance in Stages
+Open <http://localhost:8420> in two browsers and choose opposite roles. For a
+solo preview, choose a role and invite the gentle bot partner, or open:
 
-*Autumn*: Pull back, sources die and get risky, Population halves if large,
-- Weather: Rain. Floods might destroy the fields and remove the trails. Ground level might raise during floods
-- Bloom: Save as many resources as possible from peril, bring home the Aphid eggs
-- Burrow: Fill up the stocks, reduce ant production, pull together the colony around the queen to warm her up or dig a deep bunker deep where there is no frost
+```text
+http://localhost:8420/?role=bloom&bot=1
+```
 
-*Winter*: Survival, Frost, is skipped / fast forwarded. Colony might die here or is decimated
+## Checks
 
-## Decison points / loops the players are optimizing:
-- Farm Sugar vs. Protein. Hoard or spend it
-- What Labor to produce (Minor, Big, Storage) and where to use it
-- What to research next
-- Each one individually: How to protect colony against nature
+```sh
+node --check server/game.js
+node --check web/client.js
+node server/harness.js 6 8
+node server/feel.js 5 8
+```
 
-## What's fun:
-- systems-humming aesthetic pleasure
-- Triumph over world of challenges
-- complementary skill building, acting on partners forecasts
-
-## Fail States:
-- Game end: Queen flooded (either via dock or from below)/ contaminated (funghus entered via goods from dock and spreaded inside the colony) / dried out (best would be if also both have to fail to loose the queen)
-- setback events:
-- Bloom: Structures flooded, crop dry, pheromone trails evaporated/flushed away. Workers die of cold. Aphids die. Workers don't have sugar on their trips.
-- Burrow: Flooding from below, Freezing or drying out from above, funghus contamination, larvaes don't have proteins, workers don't have sugar
-- Mismanagement: Dock is jammed, Workers misallocated between inside / outside, not enough Bigs or Repletes or they are mismanaged, Not enough protein/sugar, No shadow / Aphid leaves dry out, not enough cooling water, no plantations to have new leaves growing, not enough workers taking care of brood, starvation due to not enough stocks for winter, overcrowding: too big colony compared to how much space it has makes half of the colony swarm
+The server is dependency-free: `server/game.js` owns the simulation,
+`server/server.js` handles roles and streams state over SSE, and `web/` is a
+procedurally drawn canvas client with no image assets.
