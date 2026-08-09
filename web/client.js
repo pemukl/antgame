@@ -1,7 +1,7 @@
-// Bloom & Burrow client, v15 "the little hum".
+// Bloom & Burrow client, v18 "the working pantry".
 // Two tiny vocabularies, one shared colony:
 //   Bloom: commit one forager per trail, root favourite patches.
-//   Burrow: arrange synergistic rooms and steer the colony's production hum.
+//   Burrow: balance storage, production rooms, and the colony-wide work shift.
 
 'use strict';
 
@@ -112,6 +112,7 @@ async function join(role) {
     $('lobby').classList.add('hidden');
     $('topbar').classList.remove('hidden');
     $(myRole + 'Bar').classList.remove('hidden');
+    $('supplyBar').classList.remove('hidden');
     $('roleInfo').textContent = myRole === 'bloom' ? '✿ Bloom' : '⌂ Burrow';
 
     const partnerUrl = new URL(location.origin + location.pathname);
@@ -172,7 +173,20 @@ for (const button of document.querySelectorAll('.room-tool')) {
 
 $('focusBtn').onclick = () => {
   if (!curr) return;
-  cmd({ type: 'focus', focus: curr.focus === 'garden' ? 'nursery' : 'garden' });
+  const shifts = ['garden', 'nursery', 'pantry'];
+  cmd({ type: 'focus', focus: shifts[(shifts.indexOf(curr.focus) + 1) % shifts.length] });
+  snd.tend();
+};
+
+$('broodBtn').onclick = () => {
+  cmd({ type: 'brood' });
+  snd.tend();
+};
+
+$('wishChoices').onclick = event => {
+  const button = event.target.closest('[data-wish]');
+  if (!button) return;
+  cmd({ type: 'wish', wish: button.dataset.wish });
   snd.tend();
 };
 
@@ -263,6 +277,8 @@ function onState() {
 
   if (myRole === 'bloom') updateBloomBar(s);
   else updateBurrowBar(s);
+  updateSupplyBar(s);
+  updateWishBar(s);
 
   if (lastAnts >= 0 && s.ants.length > lastAnts && !s.paused) {
     snd.birth();
@@ -301,8 +317,12 @@ function onState() {
 function updateBloomBar(s) {
   const need = s.need === 'nectar' ? ['🍯', 'nectar'] : ['🍃', 'leaves'];
   const unrooted = s.sources.filter(source => !source.pl).length;
-  $('needInfo').innerHTML = `<small>Burrow is hoping for</small><b>${need[0]} ${need[1]}</b>`;
-  $('routeInfo').innerHTML = `<small>Foragers committed</small><b>${s.route.used} / ${s.route.cap}</b>`;
+  const wish = s.wish && s.wish.active;
+  $('needInfo').innerHTML = wish && !wish.completed
+    ? `<small>${wish.title} needs next</small><b>${need[0]} ${need[1]}</b>`
+    : `<small>Burrow is hoping for</small><b>${need[0]} ${need[1]}</b>`;
+  const nextIcon = { Spring: '❀', Summer: '☀', Autumn: '❧', Winter: '❄' }[s.nextSeason] || '·';
+  $('routeInfo').innerHTML = `<small>Foragers · next ${nextIcon} ${s.nextSeason}</small><b>${s.route.used} / ${s.route.cap}</b>`;
   $('seedCount').textContent = unrooted === 0
     ? 'all 8 rooted'
     : (s.seeds.ledge > 0
@@ -315,20 +335,84 @@ function updateBloomBar(s) {
   }
 }
 
+function wishGood(icon, progress, target) {
+  if (!target) return '';
+  return `<span class="wish-good ${progress >= target ? 'done' : ''}">${icon} ${progress}/${target}</span>`;
+}
+
+function updateWishBar(s) {
+  const bar = $('wishBar');
+  const choices = $('wishChoices');
+  const progress = $('wishProgress');
+  const copy = $('wishCopy');
+  const wishState = s.wish || { offers: [], active: null };
+
+  if ((!wishState.offers.length && !wishState.active) || s.winter) {
+    bar.classList.add('hidden');
+    return;
+  }
+  bar.classList.remove('hidden');
+
+  if (wishState.offers.length) {
+    progress.classList.add('hidden');
+    choices.classList.remove('hidden');
+    copy.innerHTML = '<small>Shared seasonal choice</small><b>First tap decides</b>';
+    choices.innerHTML = wishState.offers.map(offer =>
+      `<button data-wish="${offer.type}"><span>${offer.icon}</span><b>${offer.title}</b>` +
+      `<small>${offer.ask} · ${offer.reward}</small></button>`).join('');
+    return;
+  }
+
+  const wish = wishState.active;
+  choices.classList.add('hidden');
+  progress.classList.remove('hidden');
+  copy.innerHTML = `<small>Colony wish</small><b>${wish.icon} ${wish.title}</b>`;
+  progress.innerHTML = wish.completed
+    ? `<b class="wish-complete">✓ ${wish.reward}</b>`
+    : wishGood('🍯', wish.progress.nectar, wish.target.nectar)
+      + wishGood('🍃', wish.progress.leaves, wish.target.leaves)
+      + `<small>${wish.reward}</small>`;
+}
+
+function updateSupplyBar(s) {
+  const caps = s.pantryCap || { nectar: 99, leaves: 99, fungus: 99 };
+  const demand = s.demand || { nectar: 0, leaves: 0, fungus: 0 };
+  const shortage = [
+    ['🍯', 'nectar'], ['🍃', 'leaves'], ['🍄', 'fungus'],
+  ].map(([icon, type]) => [icon, Math.max(0, demand[type] - s.store[type])]).filter(([, amount]) => amount > 0);
+  $('demandInfo').innerHTML = `<small>Next cycles · ${shortage.length ? 'short' : 'covered ✓'}</small>`
+    + `<b>${shortage.length ? shortage.map(([icon, amount]) => `${icon}${amount}`).join(' &nbsp;') : `🍯${demand.nectar} &nbsp;🍃${demand.leaves} &nbsp;🍄${demand.fungus}`}</b>`;
+  $('demandInfo').classList.toggle('shortage', shortage.length > 0);
+  $('capacityInfo').innerHTML = `<small>Pantry / capacity · ▣ ${s.larders || 0}</small>`
+    + `<b>🍯${s.store.nectar}/${caps.nectar} &nbsp;🍃${s.store.leaves}/${caps.leaves} &nbsp;🍄${s.store.fungus}/${caps.fungus}</b>`;
+  $('capacityInfo').classList.toggle('near-full', ['nectar', 'leaves', 'fungus']
+    .some(type => s.store[type] >= caps[type]));
+}
+
 function updateBurrowBar(s) {
+  const caps = s.pantryCap || { nectar: 99, leaves: 99, fungus: 99 };
   $('pantryInfo').innerHTML = [
     ['🍯', s.store.nectar, 'nectar'],
     ['🍃', s.store.leaves, 'leaves'],
     ['🍄', s.store.fungus, 'fungus'],
   ].map(([icon, value, label]) =>
-    `<span class="pantry-item"><b>${icon} ${value}</b><small>${label}</small></span>`).join('');
+    `<span class="pantry-item ${value >= caps[label] ? 'full' : ''}"><b>${icon} ${value}/${caps[label]}</b><small>${label}</small></span>`).join('');
   $('roomInfo').innerHTML = `<small>Chambers</small><b>${s.room.used} / ${s.room.cap}</b>`;
-  $('focusBtn').innerHTML = s.focus === 'garden'
-    ? '<span>Hum</span><b>🍄 Gardens</b>'
-    : '<span>Hum</span><b>♡ Nurseries</b>';
+  const shift = s.focus === 'garden' ? ['🍄 Gardens', 'Focuses room production']
+    : (s.focus === 'nursery' ? ['♡ Nurseries', 'Focuses room production'] : ['↘ Pantry', 'Carries 4 goods, 45% faster']);
+  const workers = s.workers || { pantry: 1, garden: 4, nursery: 1 };
+  $('focusBtn').innerHTML = `<span>Work shift</span><b>${shift[0]}<small>↘${workers.pantry} 🍄${workers.garden} ♡${workers.nursery}</small></b>`;
+  $('focusBtn').title = `${shift[1]} · crews: ↘${workers.pantry} 🍄${workers.garden} ♡${workers.nursery}`;
   $('focusBtn').classList.toggle('nursery-focus', s.focus === 'nursery');
+  $('focusBtn').classList.toggle('pantry-focus', s.focus === 'pantry');
+  const broodOpen = s.broodOpen !== false;
+  $('broodBtn').innerHTML = broodOpen
+    ? '<span>Nurseries</span><b>Open</b>'
+    : '<span>Nurseries</span><b>Reserve 🍄</b>';
+  $('broodBtn').classList.toggle('reserving', !broodOpen);
   for (const button of document.querySelectorAll('.room-tool')) {
-    const enough = button.dataset.tool === 'garden' ? s.store.leaves >= 2 : s.store.nectar >= 2;
+    const enough = button.dataset.tool === 'garden' ? s.store.leaves >= 2
+      : (button.dataset.tool === 'nursery' ? s.store.nectar >= 2 : s.store.nectar >= 2 && s.store.leaves >= 2);
     button.classList.toggle('short', !enough);
   }
 }
@@ -388,14 +472,19 @@ let coachIndex = 0;
 let coachShownAt = 0;
 let coachVisible = false;
 let coachOff = false;
-try { coachOff = localStorage.getItem('bbLittleHumCoach') === '1'; } catch (_) {}
+try { coachOff = localStorage.getItem('bbPantryCoach') === '1'; } catch (_) {}
 
 const coachSteps = {
   bloom: [
     {
+      when: s => s.wish && s.wish.offers.length > 0,
+      done: s => s.stats.wishChoices > 0,
+      text: '<b>Either player can choose the seasonal wish.</b> The first tap decides what deliveries earn a production burst.',
+    },
+    {
       when: () => true,
       done: s => s.route.used > 0,
-      text: '<b>Tap a flower or leaf patch.</b> One ant commits to that trail and keeps the delivery humming.',
+      text: '<b>Tap a flower or leaf patch.</b> Follow the colony wish, but watch for glowing 2× patches too.',
     },
     {
       when: s => s.seeds.ledge > 0,
@@ -405,24 +494,29 @@ const coachSteps = {
     {
       when: () => true,
       done: () => performance.now() - coachShownAt > 8500,
-      text: 'A few steady trails are enough. Follow Burrow’s request, or root a distant patch to make it exceptional.',
+      text: 'The supply strip shows every recipe, next-cycle demand, and pantry limits. Route what the nest will need next—not only what is low now.',
     },
   ],
   burrow: [
     {
       when: () => true,
+      done: s => s.stats.wishChoices > 0,
+      text: '<b>Either player can choose the seasonal wish.</b> Pick the reward your pantry and rooms can use best.',
+    },
+    {
+      when: () => true,
+      done: s => s.stats.broodChanges > 0,
+      text: 'Nurseries consume <b>2🍯 + 🍄</b> every cycle. Try <b>Reserve 🍄</b> to pause new brood cycles and build a buffer.',
+    },
+    {
+      when: () => true,
       done: s => s.stats.focusChanges > 0,
-      text: 'The whole nest shares one rhythm. Tap <b>Hum</b> to shift attention between gardens and nurseries.',
+      text: 'Tap <b>Work shift</b> to put four of six crews on gardens, nurseries, or fast pantry hauling. One crew stays on each other job.',
     },
     {
       when: () => true,
       done: s => s.room.used > 2,
-      text: 'Choose <b>Garden</b> or <b>Nursery</b>, then place it beside the nest. Placement changes its speed.',
-    },
-    {
-      when: () => true,
-      done: () => performance.now() - coachShownAt > 8500,
-      text: '<b>Gardens like gardens.</b> Nurseries thrive beside gardens and the warm hearth. Build a little living layout.',
+      text: '<b>Placement is your long game.</b> Production rooms grow the colony; a ▣ Larder spends one chamber slot to add +6🍯, +6🍃, and +3🍄 storage.',
     },
   ],
 };
@@ -430,7 +524,7 @@ const coachSteps = {
 function endCoach() {
   coachOff = true;
   $('coach').classList.add('hidden');
-  try { localStorage.setItem('bbLittleHumCoach', '1'); } catch (_) {}
+  try { localStorage.setItem('bbPantryCoach', '1'); } catch (_) {}
 }
 
 $('coachSkip').onclick = endCoach;
@@ -468,7 +562,7 @@ function viewportHeight() { return window.visualViewport ? window.visualViewport
 
 function barsHeight() {
   let height = 0;
-  for (const id of ['topbar', myRole ? myRole + 'Bar' : null]) {
+  for (const id of ['topbar', myRole ? myRole + 'Bar' : null, 'supplyBar', 'wishBar']) {
     if (!id) continue;
     const el = $(id);
     if (el && !el.classList.contains('hidden')) height += el.offsetHeight;
@@ -597,17 +691,24 @@ function handleBurrowTap(event) {
   if (c < 0 || r < 0 || c >= curr.gridDim.cols || r >= curr.gridDim.rows) return;
   const room = curr.rooms.find(item => item.c === c && item.r === r);
   if (room) {
+    if (room.kind === 'larder') {
+      floatText(q.x, q.y - 14, `storage +6🍯 +6🍃 +3🍄`);
+      snd.tap();
+      return;
+    }
     const waiting = room.waiting === 'leaf' ? 'waiting for 🍃'
       : (room.waiting === 'nectar' ? 'waiting for 🍯'
-        : (room.waiting === 'fungus' ? 'waiting for 🍄' : null));
+        : (room.waiting === 'fungus' ? 'waiting for 🍄'
+          : (room.waiting === 'space' ? 'pantry full'
+            : (room.waiting === 'reserved' ? 'nurseries reserving' : null))));
     const note = waiting || `${room.focused ? 'focused' : 'soft hum'} · ${room.pace}×`;
     floatText(q.x, q.y - 14, note);
     snd.tap();
     return;
   }
   cmd({ type: 'room', kind: tool, c, r });
-  puff(q.x, q.y, tool === 'garden' ? '#9aac70' : '#d69aae', 8);
-  floatText(q.x, q.y - 12, tool === 'garden' ? '🍄 garden' : '♡ nursery');
+  puff(q.x, q.y, tool === 'garden' ? '#9aac70' : (tool === 'nursery' ? '#d69aae' : '#c9a567'), 8);
+  floatText(q.x, q.y - 12, tool === 'garden' ? '🍄 garden' : (tool === 'nursery' ? '♡ nursery' : '▣ larder'));
   snd.tap();
 }
 
@@ -887,6 +988,14 @@ function drawSource(source, wanted, now) {
   const hovered = hoverWorld && Math.hypot(source.x - hoverWorld.x, source.y - hoverWorld.y) < 38;
   const pulse = .5 + .5 * Math.sin(now / 330 + source.id);
 
+  if (source.favored) {
+    ctx.fillStyle = `rgba(255,221,112,${.1 + pulse * .11})`;
+    ctx.beginPath(); ctx.arc(q.x, q.y, 34 + pulse * 3, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = `rgba(255,239,153,${.55 + pulse * .35})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(q.x, q.y, 27 + pulse * 2, 0, Math.PI * 2); ctx.stroke();
+  }
+
   if (!source.active && wanted) {
     ctx.strokeStyle = `rgba(255,247,205,${.28 + pulse * .32})`;
     ctx.lineWidth = 3;
@@ -913,8 +1022,15 @@ function drawSource(source, wanted, now) {
   if (source.type === 'nectar') drawFlowerPatch(q.x, q.y, source, now);
   else drawLeafPatch(q.x, q.y, source);
 
-  const amountText = source.amt === 0 ? 'resting' : `${source.amt}`;
+  const amountText = source.amt === 0 ? 'resting' : `${source.amt}${source.favored ? ' · 2×' : ''}`;
   drawSourceBadge(q.x, q.y + 31, amountText, source.active);
+
+  const traitIcon = { spring: '❀', summer: '☀', autumn: '❧', rain: '☂', steady: '·' }[source.trait] || '·';
+  ctx.fillStyle = source.favored ? '#fff3a7' : 'rgba(255,251,225,.76)';
+  ctx.beginPath(); ctx.arc(q.x - 18, q.y - 16, 8, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = source.favored ? '#6d5a27' : '#66705d';
+  ctx.font = '700 10px system-ui, sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(source.favored ? '2×' : traitIcon, q.x - 18, q.y - 12.5);
 
   if (hovered) {
     const label = plantMode
@@ -1164,17 +1280,18 @@ function frontierCells(s) {
 }
 
 function drawBuildFrontiers(s, geo, now) {
-  const canAfford = tool === 'garden' ? s.store.leaves >= 2 : s.store.nectar >= 2;
+  const canAfford = tool === 'garden' ? s.store.leaves >= 2
+    : (tool === 'nursery' ? s.store.nectar >= 2 : s.store.nectar >= 2 && s.store.leaves >= 2);
   const pulse = .5 + .5 * Math.sin(now / 420);
   for (const f of frontierCells(s)) {
     const { x, y, size } = cellRect(geo, f.c, f.r);
     ctx.fillStyle = tool === 'garden'
       ? `rgba(154,181,111,${.06 + pulse * .05})`
-      : `rgba(222,153,178,${.06 + pulse * .05})`;
+      : (tool === 'nursery' ? `rgba(222,153,178,${.06 + pulse * .05})` : `rgba(211,174,105,${.06 + pulse * .05})`);
     roundRect(x + 4, y + 4, size - 8, size - 8, size * .25);
     ctx.fill();
     ctx.strokeStyle = canAfford
-      ? (tool === 'garden' ? 'rgba(190,218,146,.65)' : 'rgba(242,186,205,.68)')
+      ? (tool === 'garden' ? 'rgba(190,218,146,.65)' : (tool === 'nursery' ? 'rgba(242,186,205,.68)' : 'rgba(231,198,132,.68)'))
       : 'rgba(218,203,177,.26)';
     ctx.lineWidth = 1.4;
     ctx.setLineDash([3, 5]);
@@ -1184,7 +1301,7 @@ function drawBuildFrontiers(s, geo, now) {
     if (hoverCell && hoverCell.c === f.c && hoverCell.r === f.r) {
       ctx.font = `${Math.floor(size * .38)}px sans-serif`; ctx.textAlign = 'center';
       ctx.globalAlpha = canAfford ? .9 : .4;
-      ctx.fillText(tool === 'garden' ? '🍄' : '♡', x + size / 2, y + size * .62);
+      ctx.fillText(tool === 'garden' ? '🍄' : (tool === 'nursery' ? '♡' : '▣'), x + size / 2, y + size * .62);
       ctx.globalAlpha = 1;
     }
   }
@@ -1199,7 +1316,7 @@ function drawRoomLinks(s, geo) {
     for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
       if (!dc && !dr) continue;
       const other = byCell.get(`${room.c + dc},${room.r + dr}`);
-      if (!other) continue;
+      if (!other || !['garden', 'nursery'].includes(other.kind)) continue;
       if (other.kind === 'garden' && (dc < 0 || (dc === 0 && dr < 0))) continue;
       const b = cellRect(geo, other.c, other.r);
       ctx.strokeStyle = other.kind === 'nursery'
@@ -1220,20 +1337,23 @@ function drawRooms(s, geo, now) {
     const cx = x + size / 2, cy = y + size / 2;
     const pulse = .5 + .5 * Math.sin(now / 300 + room.c);
     if (room.glow) {
-      ctx.fillStyle = room.kind === 'garden' ? 'rgba(189,213,132,.18)' : 'rgba(238,167,191,.18)';
+      ctx.fillStyle = room.kind === 'garden' ? 'rgba(189,213,132,.18)'
+        : (room.kind === 'nursery' ? 'rgba(238,167,191,.18)' : 'rgba(227,191,120,.18)');
       ctx.beginPath(); ctx.arc(cx, cy, size * .58, 0, Math.PI * 2); ctx.fill();
     }
 
-    ctx.fillStyle = room.kind === 'garden' ? '#46533b' : '#63454b';
+    ctx.fillStyle = room.kind === 'garden' ? '#46533b' : (room.kind === 'nursery' ? '#63454b' : '#5e4b34');
     roundRect(x + 5, y + 5, size - 10, size - 10, size * .3);
     ctx.fill();
-    ctx.strokeStyle = room.kind === 'garden' ? 'rgba(164,190,117,.72)' : 'rgba(226,151,177,.75)';
+    ctx.strokeStyle = room.kind === 'garden' ? 'rgba(164,190,117,.72)'
+      : (room.kind === 'nursery' ? 'rgba(226,151,177,.75)' : 'rgba(220,184,112,.76)');
     ctx.lineWidth = 1.8;
     roundRect(x + 6, y + 6, size - 12, size - 12, size * .28);
     ctx.stroke();
 
     if (room.kind === 'garden') drawGardenRoom(room, cx, cy, size, now);
-    else drawNurseryRoom(room, cx, cy, size);
+    else if (room.kind === 'nursery') drawNurseryRoom(room, cx, cy, size);
+    else drawLarderRoom(cx, cy, size);
 
     if (room.active) {
       ctx.strokeStyle = room.kind === 'garden' ? '#bfd68f' : '#edb1c6';
@@ -1296,8 +1416,20 @@ function drawNurseryRoom(room, cx, cy, size) {
   }
 }
 
+function drawLarderRoom(cx, cy, size) {
+  ctx.fillStyle = '#d9b66f';
+  for (const [dx, dy, w, h] of [[-.17, -.14, .16, .25], [.03, -.1, .18, .21], [-.08, .12, .24, .13]]) {
+    roundRect(cx + size * dx, cy + size * dy, size * w, size * h, size * .035);
+    ctx.fill();
+  }
+  ctx.strokeStyle = 'rgba(255,236,186,.7)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(cx - size * .08, cy + size * .12); ctx.lineTo(cx + size * .16, cy + size * .12); ctx.stroke();
+}
+
 function drawWaitingIcon(type, cx, cy, size) {
-  const icon = type === 'leaf' ? '🍃' : (type === 'nectar' ? '🍯' : '🍄');
+  const icon = type === 'leaf' ? '🍃'
+    : (type === 'nectar' ? '🍯'
+      : (type === 'space' ? '▣' : (type === 'reserved' ? 'Ⅱ' : '🍄')));
   ctx.fillStyle = 'rgba(47,36,31,.74)';
   ctx.beginPath(); ctx.arc(cx, cy, size * .19, 0, Math.PI * 2); ctx.fill();
   ctx.font = `${Math.floor(size * .26)}px sans-serif`; ctx.textAlign = 'center';
@@ -1307,7 +1439,8 @@ function drawWaitingIcon(type, cx, cy, size) {
 function drawBuildOrders(s, geo, now) {
   for (const build of s.builds) {
     const { x, y, size } = cellRect(geo, build.c, build.r);
-    ctx.fillStyle = build.kind === 'garden' ? 'rgba(129,154,91,.2)' : 'rgba(190,116,145,.2)';
+    ctx.fillStyle = build.kind === 'garden' ? 'rgba(129,154,91,.2)'
+      : (build.kind === 'nursery' ? 'rgba(190,116,145,.2)' : 'rgba(190,151,80,.22)');
     roundRect(x + 4, y + 4, size - 8, size - 8, size * .24);
     ctx.fill();
     ctx.strokeStyle = 'rgba(255,239,205,.78)'; ctx.lineWidth = 1.7; ctx.setLineDash([4, 4]);

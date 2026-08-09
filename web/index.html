@@ -50,7 +50,7 @@
       <div id="needInfo" class="task-card"><small>Burrow is hoping for</small><b>🍃 leaves</b></div>
       <div id="routeInfo" class="meter-card"><small>Scent trails</small><b>0 / 3</b></div>
       <button id="plantBtn" class="primary-action"><span>🌰</span><span>Root a patch<small id="seedCount">1 ready</small></span></button>
-      <p class="role-hint"><b>Each trail sends one forager.</b> Keep a steady mix or follow Burrow’s request.</p>
+      <p class="role-hint"><b>Five foragers, eight patches.</b> Reroute around wishes, regrowth, seasons, and rain.</p>
     </section>
 
     <section id="burrowBar" class="rolebar burrow-bar hidden" aria-label="Burrow controls">
@@ -59,13 +59,28 @@
         <span><b>Burrow</b><small>grow the nest</small></span>
       </div>
       <div id="pantryInfo" class="pantry" aria-label="Shared pantry"></div>
-      <button id="focusBtn" class="focus-action"><span>Hum</span><b>🍄 Gardens</b></button>
+      <button id="focusBtn" class="focus-action"><span>Work shift</span><b>🍄 Gardens</b></button>
+      <button id="broodBtn" class="brood-action"><span>Nurseries</span><b>Open</b></button>
       <div id="roomInfo" class="meter-card"><small>Chambers</small><b>2 / 3</b></div>
       <div class="room-tools" role="group" aria-label="Room type">
-        <button class="room-tool active" data-tool="garden"><span>🍄</span><span>Garden<small>costs 2🍃</small></span></button>
-        <button class="room-tool" data-tool="nursery"><span>♡</span><span>Nursery<small>costs 2🍯</small></span></button>
+        <button class="room-tool active" data-tool="garden"><span>🍄</span><span>Garden<small>build 2🍃</small></span></button>
+        <button class="room-tool" data-tool="nursery"><span>♡</span><span>Nursery<small>build 2🍯</small></span></button>
+        <button class="room-tool" data-tool="larder"><span>▣</span><span>Larder<small>build 2🍯 + 2🍃</small></span></button>
       </div>
       <p class="role-hint"><b>Cluster gardens.</b> Nurseries thrive beside gardens and the hearth. Shift the hum as needs change.</p>
+    </section>
+
+    <section id="supplyBar" class="supplybar hidden" aria-label="Colony recipes and supply forecast">
+      <div class="recipe-card"><small>Garden cycle</small><b>🍃 → 🍄 + root</b></div>
+      <div class="recipe-card"><small>Nursery cycle</small><b>2🍯 + 🍄 → 🐜</b></div>
+      <div id="demandInfo" class="supply-card"></div>
+      <div id="capacityInfo" class="supply-card"></div>
+    </section>
+
+    <section id="wishBar" class="wishbar hidden" aria-live="polite">
+      <div id="wishCopy" class="wish-copy"></div>
+      <div id="wishChoices" class="wish-choices"></div>
+      <div id="wishProgress" class="wish-progress hidden"></div>
     </section>
 
     <main id="stage" class="stage">
@@ -91,7 +106,7 @@
           <div>
             <span class="card-kicker">Above the soil</span>
             <h2>Play Bloom</h2>
-            <p>Open scent trails to flowers and fallen leaves. Plant the seeds your partner sends up.</p>
+            <p>Route around seasons, rain, and colony wishes. Root the best patches for the long game.</p>
           </div>
           <button id="joinBloom">Tend the meadow <span>→</span></button>
           <p class="taken hidden" id="bloomTaken">Already tended</p>
@@ -102,7 +117,7 @@
           <div>
             <span class="card-kicker">Below the soil</span>
             <h2>Play Burrow</h2>
-            <p>Grow fungus gardens and warm nurseries. Send seeds up as the colony fills with ants.</p>
+            <p>Choose seasonal wishes, shape productive room clusters, and steer the nest’s shared hum.</p>
           </div>
           <button id="joinBurrow">Grow the burrow <span>→</span></button>
           <p class="taken hidden" id="burrowTaken">Already tended</p>

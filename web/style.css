@@ -261,8 +261,25 @@ button:disabled { opacity: .46; cursor: default; }
   text-align: left;
 }
 .focus-action span { color: #8a796a; font-size: 9px; text-transform: uppercase; letter-spacing: .08em; }
-.focus-action b { font-size: 11px; white-space: nowrap; }
+.focus-action b { display: grid; font-size: 11px; white-space: nowrap; }
+.focus-action small { color: #887b6d; font-size: 8px; font-weight: 650; }
 .focus-action.nursery-focus { color: #704c59; background: #f0d9df; }
+.focus-action.pantry-focus { color: #725a2f; background: #efe0ba; }
+
+.brood-action {
+  min-width: 88px;
+  min-height: 49px;
+  padding: 6px 10px;
+  display: grid;
+  align-content: center;
+  color: #704c59;
+  background: #f0d9df;
+  border: 1px solid rgba(112, 76, 89, .12);
+  text-align: left;
+}
+.brood-action span { color: #94717d; font-size: 9px; text-transform: uppercase; letter-spacing: .06em; }
+.brood-action b { font-size: 11px; white-space: nowrap; }
+.brood-action.reserving { color: #5b5942; background: #ebe7c9; }
 
 .room-tools { display: flex; gap: 7px; }
 .room-tool { min-width: 104px; color: #5d4a3c; background: #e5d4c3; }
@@ -298,6 +315,78 @@ button:disabled { opacity: .46; cursor: default; }
   line-height: 1.4;
 }
 .role-hint b { color: #485947; }
+.burrow-bar .role-hint { display: none; }
+
+.supplybar {
+  width: min(1100px, 100%);
+  min-height: 54px;
+  margin: 0 auto;
+  padding: 6px 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.15fr 1.55fr;
+  gap: 8px;
+  border-bottom: 1px solid rgba(76, 91, 68, .13);
+  background: #edf2e5;
+}
+.recipe-card,
+.supply-card {
+  min-width: 0;
+  padding: 5px 9px;
+  display: grid;
+  align-content: center;
+  border-radius: 10px;
+  background: rgba(255,255,255,.58);
+  line-height: 1.15;
+}
+.recipe-card small,
+.supply-card small { color: #7b8874; font-size: 8px; text-transform: uppercase; letter-spacing: .05em; }
+.recipe-card b,
+.supply-card b { overflow: hidden; color: #42513f; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.supply-card.near-full { background: #f2e3c8; }
+.supply-card.near-full b { color: #795f35; }
+.supply-card.shortage { background: #f1ded1; }
+.supply-card.shortage b { color: #835a41; }
+.pantry-item.full { color: #735b32; background: #f0dfbd; }
+
+.wishbar {
+  width: min(1100px, 100%);
+  min-height: 54px;
+  margin: 0 auto;
+  padding: 6px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid rgba(105, 82, 43, .14);
+  background: linear-gradient(90deg, #fff8d9, #f9ecd0);
+  position: relative;
+  z-index: 10;
+  pointer-events: auto;
+}
+.wish-copy { min-width: 150px; display: grid; line-height: 1.15; }
+.wish-copy small { color: #9b7b45; font-size: 9px; text-transform: uppercase; letter-spacing: .09em; }
+.wish-copy b { color: #55472e; font-size: 12px; }
+.wish-choices { flex: 1; display: flex; gap: 8px; }
+.wish-choices button {
+  min-width: 0;
+  flex: 1;
+  padding: 5px 9px;
+  display: grid;
+  grid-template-columns: 23px 1fr;
+  column-gap: 5px;
+  color: #59492e;
+  background: rgba(255,255,255,.66);
+  border: 1px solid rgba(139,104,48,.16);
+  text-align: left;
+  pointer-events: auto;
+}
+.wish-choices button > span { grid-row: 1 / 3; align-self: center; font-size: 17px; }
+.wish-choices button b { font-size: 11px; }
+.wish-choices button small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 8px; opacity: .72; }
+.wish-progress { flex: 1; display: flex; align-items: center; gap: 8px; }
+.wish-good { padding: 5px 9px; border-radius: 10px; color: #63533b; background: rgba(255,255,255,.62); font-size: 11px; font-weight: 750; }
+.wish-good.done { color: #fff; background: #67805d; }
+.wish-progress > small { color: #86734f; font-size: 10px; }
+.wish-complete { color: #58724f; font-size: 12px; }
 
 .stage {
   min-height: 0;
@@ -634,15 +723,38 @@ canvas {
   .burrow-bar .role-orb { display: none; }
   .burrow-bar { justify-content: space-between; }
   .pantry { flex: 1; min-width: 96px; }
-  .pantry-item { flex: 1; min-width: 30px; padding: 4px 3px; }
+  .pantry { min-width: 108px; }
+  .pantry-item { flex: 1; min-width: 34px; padding: 4px 2px; }
+  .pantry-item b { font-size: 10px; }
   .pantry-item small { display: none; }
   .room-tools { flex: 0; }
-  .focus-action { min-width: 70px; padding-inline: 6px; }
+  .focus-action { min-width: 60px; padding-inline: 5px; }
   .focus-action b { font-size: 9px; }
-  .room-tool { min-width: 61px; padding-inline: 6px; }
-  .room-tool small { display: none; }
+  .focus-action small { font-size: 7px; }
+  .brood-action { min-width: 57px; padding-inline: 5px; }
+  .brood-action span { font-size: 7px; }
+  .brood-action b { font-size: 9px; }
+  .room-tools { gap: 3px; }
+  .room-tool { min-width: 34px; padding-inline: 4px; }
+  .room-tool > span:last-child { display: none; }
   .bloom-bar .role-orb { display: none; }
   .bloom-bar .task-card { flex: 1; }
+  .supplybar { min-height: 62px; padding: 5px 8px; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .recipe-card, .supply-card { padding: 3px 6px; }
+  .recipe-card small, .supply-card small { font-size: 6px; }
+  .recipe-card b, .supply-card b { font-size: 8px; }
+  .wishbar { min-height: 58px; padding: 5px 8px; gap: 6px; }
+  .wish-copy { min-width: 82px; }
+  .wish-copy small { font-size: 7px; }
+  .wish-copy b { font-size: 9px; }
+  .wish-choices { gap: 5px; }
+  .wish-choices button { padding: 4px 5px; grid-template-columns: 18px 1fr; column-gap: 3px; }
+  .wish-choices button > span { font-size: 14px; }
+  .wish-choices button b { font-size: 9px; }
+  .wish-choices button small { font-size: 7px; }
+  .wish-progress { gap: 4px; }
+  .wish-good { padding: 4px 6px; font-size: 9px; }
+  .wish-progress > small { max-width: 88px; font-size: 8px; }
   .canvas-prompt { bottom: 12px; border-radius: 14px; }
   .coach { bottom: 58px; }
   #toasts { bottom: 10px; }

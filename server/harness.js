@@ -1,4 +1,4 @@
-// Headless balance harness for v15 "the little hum".
+// Headless balance harness for v18 "the working pantry".
 // Usage: node harness.js [years] [runs] [mode]
 // mode: both (default) | lazybloom | lazyburrow
 
@@ -51,7 +51,7 @@ function run(verbose) {
           `🐜${String(g.ants.length).padStart(3)} ` +
           `pantry 🍯${String(g.store.nectar).padStart(3)} 🍃${String(g.store.leaves).padStart(3)} 🍄${String(g.store.fungus).padStart(3)} ` +
           `trails ${g.edges.length}/${routeCap(g)} · rooms ${roomCount(g)}/${roomCap(g)} ` +
-          `(🍄${kindCount(g, 'garden')} ♡${kindCount(g, 'nursery')}) · ` +
+          `(🍄${kindCount(g, 'garden')} ♡${kindCount(g, 'nursery')} ▣${kindCount(g, 'larder')}) · ` +
           `seeds ${g.seedStore}+${g.ledge} · wants ${resourceNeed(g)}`);
       }
     }
@@ -66,6 +66,7 @@ function run(verbose) {
     planted: g.stats.flowersPlanted,
     delivered: g.stats.delivered,
     focusChanges: g.stats.focusChanges,
+    wishes: g.stats.wishesCompleted,
     rooms: roomCount(g),
     trails: g.edges.length,
     roomUptime: activeRoomSeconds / simT,
@@ -81,10 +82,10 @@ function run(verbose) {
     console.log(`growth: [${result.curve.join(', ')}]`);
     console.log(
       `hum: room uptime ${(result.roomUptime * 100).toFixed(0)}% · visible flow ${(result.flowUptime * 100).toFixed(0)}% · ` +
-      `${result.delivered} deliveries · ${result.harvests} harvests · ${result.births} births`);
+      `${result.delivered} deliveries · ${result.harvests} harvests · ${result.births} births · ${result.wishes} wishes`);
     console.log(
       `actions/min: Bloom ${result.cmdsPerMin.bloom.toFixed(1)} · Burrow ${result.cmdsPerMin.burrow.toFixed(1)} ` +
-      `(layout and focus are the decisions)`);
+      `(routing, layout, storage, and shifts are the decisions)`);
   }
   return result;
 }

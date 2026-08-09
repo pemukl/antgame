@@ -1,4 +1,4 @@
-// Bloom & Burrow — authoritative simulation, v15 "the little hum".
+// Bloom & Burrow — authoritative simulation, v18 "the working pantry".
 //
 // The whole game is one friendly loop shared by two people:
 //
@@ -7,7 +7,7 @@
 //   BURROW grows nurseries -> more ants
 //   seeds return to BLOOM -> permanent flowers -> a larger colony
 //
-// There are no survival traps, upkeep chores, worker sliders, room climates,
+// There are no survival traps, upkeep chores, per-ant worker sliders, room climates,
 // or hidden fail states. If an ingredient runs out, a room simply waits and
 // shows what it wants. The interesting choices are where the flow goes and
 // how the two halves grow together.
@@ -40,6 +40,24 @@ const SEASONS = [
   { name: 'Winter', len: 24, events: [] },
 ];
 
+const WISH_DEFS = {
+  brood: {
+    type: 'brood', icon: '♡', title: 'Brood picnic',
+    target: { nectar: 5, leaves: 0 },
+    ask: 'Bring 5 nectar', reward: 'Nurseries leap ahead',
+  },
+  mulch: {
+    type: 'mulch', icon: '🍄', title: 'Mushroom mulch',
+    target: { nectar: 0, leaves: 5 },
+    ask: 'Bring 5 leaves', reward: 'Gardens and roots surge',
+  },
+  weave: {
+    type: 'weave', icon: '✦', title: 'Shared table',
+    target: { nectar: 3, leaves: 3 },
+    ask: 'Bring 3 of each', reward: 'Every chamber skips ahead',
+  },
+};
+
 let TOAST_SEQ = 1;
 let SOURCE_SEQ = 1;
 let EDGE_SEQ = 1;
@@ -49,7 +67,7 @@ let CARD_SEQ = 1;
 function blankCell() {
   return {
     dug: false,
-    kind: null,                 // garden | nursery | null (plain tunnel)
+    kind: null,                 // garden | nursery | larder | null (plain tunnel)
     active: false,
     progress: 0,
     cycles: 0,
@@ -81,6 +99,8 @@ function createGame() {
     ledge: 1,
     seedAcc: 0,
     focus: 'garden',
+    broodOpen: true,
+    wish: { round: 0, offers: [], active: null, clearT: 0, choiceT: 0 },
 
     milestone: 0,
     rebalanceT: 0,
@@ -95,6 +115,9 @@ function createGame() {
       births: 0,
       tends: 0,
       focusChanges: 0,
+      wishChoices: 0,
+      wishesCompleted: 0,
+      broodChanges: 0,
       cmds: { bloom: 0, burrow: 0 },
       dangerT: 0,               // compatibility: cozy colonies are never in danger
       antsByYear: [],
@@ -126,16 +149,18 @@ function createGame() {
   // Starter geography is intentionally composed, not random: both resources
   // are obvious and in reach, and farther patches invite later rerouting.
   const starters = [
-    ['nectar', 790, 185, 8],
-    ['leaf', 750, 445, 8],
-    ['nectar', 560, 330, 10],
-    ['leaf', 430, 145, 11],
-    ['nectar', 285, 455, 12],
-    ['leaf', 135, 285, 13],
-    ['nectar', 215, 100, 10],
-    ['leaf', 590, 520, 10],
+    ['nectar', 790, 185, 8, 'spring'],
+    ['leaf', 750, 445, 8, 'autumn'],
+    ['nectar', 560, 330, 10, 'rain'],
+    ['leaf', 430, 145, 11, 'summer'],
+    ['nectar', 285, 455, 12, 'summer'],
+    ['leaf', 135, 285, 13, 'rain'],
+    ['nectar', 215, 100, 10, 'spring'],
+    ['leaf', 590, 520, 10, 'autumn'],
   ];
-  for (const [type, x, y, max] of starters) addPatch(g, type, x, y, max, false);
+  for (const [type, x, y, max, trait] of starters) addPatch(g, type, x, y, max, false, trait);
+
+  beginWishChoice(g);
 
   return g;
 }
@@ -146,7 +171,7 @@ function newAnt(side) {
       side, state: 'idleOut',
       x: DOCK_POINT.x - 35 - Math.random() * 35,
       y: DOCK_POINT.y + (Math.random() - 0.5) * 55,
-      path: [], carry: null, routeId: null, timer: 0,
+      path: [], carry: null, load: 0, routeId: null, timer: 0,
       wx: 0, wy: 0, wt: 0, build: null,
     };
   }
@@ -154,7 +179,7 @@ function newAnt(side) {
     side, state: 'idleIn',
     x: 3.4 + Math.random() * 1.2,
     y: 1.8 + Math.random() * 1.2,
-    path: [], carry: null, routeId: null, timer: 0,
+    path: [], carry: null, load: 0, routeId: null, timer: 0,
     wx: 0, wy: 0, wt: 0, build: null,
   };
 }
@@ -166,8 +191,26 @@ function milestoneThreshold(n) {
   return n < 4 ? [10, 14, 20, 28][n] : 28 + (n - 3) * 10;
 }
 
-function routeCap(g) { return Math.min(8, 3 + Math.ceil(g.milestone / 2)); }
+// The meadow always has eight patches but never more than five trail charms.
+// That permanent scarcity is Bloom's long-game decision space: even a fully
+// rooted meadow must be rerouted around wishes, seasons, rain, and regrowth.
+function routeCap(g) { return Math.min(5, 3 + Math.ceil(g.milestone / 2)); }
 function roomCap(g) { return Math.min(18, 3 + g.milestone); }
+
+function pantryCaps(g) {
+  const larders = countKind(g, 'larder');
+  return {
+    nectar: Math.min(48, 12 + Math.min(8, g.milestone) + larders * 6),
+    leaves: Math.min(48, 12 + Math.min(8, g.milestone) + larders * 6),
+    fungus: Math.min(24, 5 + Math.ceil(Math.min(6, g.milestone) / 2) + larders * 3),
+  };
+}
+
+function demandForecast(g) {
+  const gardens = countKind(g, 'garden');
+  const nurseries = countKind(g, 'nursery');
+  return { nectar: nurseries * 2, leaves: gardens, fungus: nurseries };
+}
 
 function roomCount(g) {
   let n = 0;
@@ -187,12 +230,13 @@ function storeTotals(g) {
   };
 }
 
-function stockCaps() { return 999; }
+function stockCaps() { return 30; }
 
 function score(g) {
   return g.ants.length * 10
     + g.stats.gardenHarvests * 3
     + g.stats.flowersPlanted * 6
+    + g.stats.wishesCompleted * 8
     + Math.floor(g.stats.delivered / 4);
 }
 
@@ -281,7 +325,7 @@ function rebuildParent(g) {
 }
 
 // ---------- meadow ----------
-function addPatch(g, type, x, y, max, planted) {
+function addPatch(g, type, x, y, max, planted, trait) {
   const src = {
     id: SOURCE_SEQ++,
     type,
@@ -290,11 +334,22 @@ function addPatch(g, type, x, y, max, planted) {
     amt: max,
     max,
     planted: !!planted,
+    trait: trait || 'steady',
     sproutT: 0,
     regrowAcc: 0,
   };
   g.sources.push(src);
   return src;
+}
+
+function sourceFavored(g, src) {
+  const sn = season(g).name;
+  if (sn === 'Winter') return false;
+  if (src.trait === 'rain') return g.raining;
+  if (src.trait === 'spring') return sn === 'Spring';
+  if (src.trait === 'summer') return sn === 'Summer';
+  if (src.trait === 'autumn') return sn === 'Autumn';
+  return false;
 }
 
 function sourceRegrowSeconds(g, src) {
@@ -324,6 +379,12 @@ function updateSources(g, dt) {
 }
 
 function resourceNeed(g) {
+  if (g.wish.active && !g.wish.active.completed) {
+    const active = g.wish.active;
+    const nectarLeft = Math.max(0, active.target.nectar - active.progress.nectar);
+    const leavesLeft = Math.max(0, active.target.leaves - active.progress.leaves);
+    if (nectarLeft || leavesLeft) return nectarLeft >= leavesLeft ? 'nectar' : 'leaves';
+  }
   const gardens = Math.max(1, countKind(g, 'garden'));
   const nurseries = Math.max(1, countKind(g, 'nursery'));
   const nectarOnWay = g.store.nectar + g.dock.nectar;
@@ -331,6 +392,26 @@ function resourceNeed(g) {
   const nectarPressure = nurseries * 5 - nectarOnWay;
   const leafPressure = gardens * 4 - leavesOnWay;
   return nectarPressure >= leafPressure ? 'nectar' : 'leaves';
+}
+
+function addWishDelivery(g, type, amount) {
+  const wish = g.wish.active;
+  if (!wish || wish.completed || !wish.target[type]) return;
+  wish.progress[type] = Math.min(wish.target[type], wish.progress[type] + amount);
+  const done = ['nectar', 'leaves'].every(good => wish.progress[good] >= wish.target[good]);
+  if (done) completeWish(g);
+}
+
+function deliverCarry(g, ant) {
+  if (!ant.carry) return false;
+  const amount = Math.min(ant.load || 1, DOCK_CAP - dockTotal(g));
+  if (amount <= 0) return false;
+  g.dock[ant.carry] += amount;
+  g.stats.delivered += amount;
+  addWishDelivery(g, ant.carry, amount);
+  ant.load = Math.max(0, (ant.load || 1) - amount);
+  if (ant.load === 0) ant.carry = null;
+  return true;
 }
 
 function pickSource(g) {
@@ -388,8 +469,10 @@ function updateOutsideAnt(g, a, dt) {
       if (!src || src.amt <= 0 || season(g).name === 'Winter') { a.state = 'routeBack'; break; }
       a.timer -= dt;
       if (a.timer <= 0) {
-        src.amt--;
+        const load = sourceFavored(g, src) ? Math.min(2, src.amt) : 1;
+        src.amt -= load;
         a.carry = sourceGood(src);
+        a.load = load;
         a.state = 'routeBack';
       }
       break;
@@ -398,11 +481,9 @@ function updateOutsideAnt(g, a, dt) {
     case 'goingIn': {
       if (moveToward(a, DOCK_POINT.x, DOCK_POINT.y, outsideSpeed(g) * 1.08, dt, 4)) {
         if (a.carry && dockTotal(g) < DOCK_CAP) {
-          g.dock[a.carry]++;
-          g.stats.delivered++;
+          deliverCarry(g, a);
           const e = activeEdge(g, a.routeId);
           if (e) e.traffic = Math.min(1.4, (e.traffic || 0) + 0.3);
-          a.carry = null;
         }
         a.routeId = null;
         if (a.state === 'goingIn' || season(g).name === 'Winter') {
@@ -420,9 +501,7 @@ function updateOutsideAnt(g, a, dt) {
     }
     case 'waitDock': {
       if (a.carry && dockTotal(g) < DOCK_CAP) {
-        g.dock[a.carry]++;
-        g.stats.delivered++;
-        a.carry = null;
+        deliverCarry(g, a);
       }
       if (!a.carry) a.state = season(g).name === 'Winter' ? 'goingIn' : 'idleOut';
       else wanderOutside(a, dt);
@@ -456,7 +535,7 @@ function countKind(g, kind) {
 
 function insidePace(g) {
   const inside = g.ants.filter(a => a.side === 'in').length;
-  const rooms = Math.max(2, roomCount(g));
+  const rooms = Math.max(2, countKind(g, 'garden') + countKind(g, 'nursery'));
   const company = clamp(inside / (rooms + 1), 0, 1);
   return 0.72 + company * 0.48 + (season(g).name === 'Winter' ? 0.18 : 0);
 }
@@ -473,6 +552,7 @@ function adjacent(g, c, r, test) {
 }
 
 function roomBonus(g, cell, c, r) {
+  if (cell.kind === 'larder') return 0;
   const gardens = adjacent(g, c, r, other => other.kind === 'garden');
   if (cell.kind === 'garden') return Math.min(0.3, gardens * 0.1);
   const byHearth = Math.max(Math.abs(c - HEARTH.c), Math.abs(r - HEARTH.r)) <= 1;
@@ -480,8 +560,29 @@ function roomBonus(g, cell, c, r) {
 }
 
 function roomPace(g, cell, c, r) {
-  const focus = g.focus === cell.kind ? 1.4 : 0.72;
+  if (cell.kind === 'larder') return 0;
+  const focus = g.focus === cell.kind ? 1.4 : (g.focus === 'pantry' ? 0.82 : 0.72);
   return insidePace(g) * focus * (1 + roomBonus(g, cell, c, r));
+}
+
+function haulLoad(g) { return g.focus === 'pantry' ? 4 : HAUL_LOAD; }
+function haulSpeed(g) { return ANT_SPEED_IN * (g.focus === 'pantry' ? 1.45 : 1); }
+
+function incomingToPantry(g, type) {
+  let total = 0;
+  for (const ant of g.ants) {
+    if (ant.carry && typeof ant.carry === 'object') total += ant.carry[type] || 0;
+  }
+  return total;
+}
+
+function pantryFree(g, type) {
+  return Math.max(0, pantryCaps(g)[type] - g.store[type] - incomingToPantry(g, type));
+}
+
+function canHaul(g) {
+  return (g.dock.nectar > 0 && pantryFree(g, 'nectar') > 0)
+    || (g.dock.leaves > 0 && pantryFree(g, 'leaves') > 0);
 }
 
 function seedThreshold(g) { return 6 + g.stats.flowersPlanted * 2; }
@@ -499,11 +600,12 @@ function addSeedProgress(g) {
 
 function startRoomIfPossible(g, cell) {
   if (cell.active) return;
-  if (cell.kind === 'garden' && g.store.leaves >= 1) {
+  const caps = pantryCaps(g);
+  if (cell.kind === 'garden' && g.store.leaves >= 1 && g.store.fungus < caps.fungus) {
     g.store.leaves--;
     cell.active = true;
     cell.progress = 0;
-  } else if (cell.kind === 'nursery' && g.store.nectar >= 2 && g.store.fungus >= 1) {
+  } else if (cell.kind === 'nursery' && g.broodOpen && g.store.nectar >= 2 && g.store.fungus >= 1) {
     g.store.nectar -= 2;
     g.store.fungus--;
     cell.active = true;
@@ -522,6 +624,10 @@ function updateRooms(g, dt) {
       cell.progress += dt * roomPace(g, cell, c, r);
       const total = cell.kind === 'garden' ? GARDEN_TIME : NURSERY_TIME;
       if (cell.progress < total) continue;
+      if (cell.kind === 'garden' && g.store.fungus >= pantryCaps(g).fungus) {
+        cell.progress = total;
+        continue;
+      }
 
       cell.active = false;
       cell.progress = 0;
@@ -570,7 +676,7 @@ function updateInsideAnt(g, a, dt) {
       }
 
       // 2. Empty the shared dock into the pantry by the hearth.
-      if (dockTotal(g) > 0) {
+      if (dockTotal(g) > 0 && canHaul(g)) {
         const path = bfs(g, cellOf(a.x, a.y), (c, r) => c === ENTRANCE.c && r === ENTRANCE.r);
         if (path !== null) { a.path = path; a.state = 'haulGo'; break; }
       }
@@ -609,12 +715,12 @@ function updateInsideAnt(g, a, dt) {
       break;
     }
     case 'haulGo': {
-      if (followPath(a, dt, ANT_SPEED_IN)) {
-        let n = HAUL_LOAD;
+      if (followPath(a, dt, haulSpeed(g))) {
+        let n = haulLoad(g);
         a.carry = { nectar: 0, leaves: 0 };
         const wanted = resourceNeed(g);
         for (const type of [wanted, wanted === 'nectar' ? 'leaves' : 'nectar']) {
-          const take = Math.min(n, g.dock[type]);
+          const take = Math.min(n, g.dock[type], pantryFree(g, type));
           g.dock[type] -= take;
           a.carry[type] += take;
           n -= take;
@@ -627,7 +733,7 @@ function updateInsideAnt(g, a, dt) {
       break;
     }
     case 'haulHome': {
-      if (followPath(a, dt, ANT_SPEED_IN)) {
+      if (followPath(a, dt, haulSpeed(g))) {
         g.store.nectar += a.carry ? a.carry.nectar : 0;
         g.store.leaves += a.carry ? a.carry.leaves : 0;
         goIdleIn(a);
@@ -705,23 +811,77 @@ function updateWeather(g) {
     && g.seasonT >= ev.t && g.seasonT < ev.t + ev.dur);
 }
 
+function wishOffer(type) { return { ...WISH_DEFS[type], target: { ...WISH_DEFS[type].target } }; }
+
+function beginWishChoice(g) {
+  if (season(g).name === 'Winter') {
+    g.wish.offers = [];
+    g.wish.active = null;
+    return;
+  }
+  const pairs = [['brood', 'mulch'], ['brood', 'weave'], ['mulch', 'weave']];
+  const pair = pairs[g.wish.round % pairs.length];
+  g.wish.round++;
+  g.wish.offers = pair.map(wishOffer);
+  g.wish.active = null;
+  g.wish.clearT = 0;
+  g.wish.choiceT = 0;
+}
+
+function completeWish(g) {
+  const wish = g.wish.active;
+  if (!wish || wish.completed) return;
+  wish.completed = true;
+  g.wish.clearT = 5;
+  g.stats.wishesCompleted++;
+
+  if (wish.type === 'brood') {
+    for (const row of g.grid) for (const cell of row) {
+      if (cell.kind === 'nursery' && cell.active) cell.progress += 18;
+    }
+  } else if (wish.type === 'mulch') {
+    for (const row of g.grid) for (const cell of row) {
+      if (cell.kind === 'garden' && cell.active) cell.progress += 10;
+    }
+    addSeedProgress(g);
+    addSeedProgress(g);
+  } else {
+    for (const row of g.grid) for (const cell of row) {
+      if (cell.kind && cell.active) cell.progress += 9;
+    }
+  }
+  toast(g, `${wish.icon} ${wish.title} complete — ${wish.reward.toLowerCase()}!`, false, 'all');
+}
+
+function updateWish(g, dt) {
+  if (g.wish.offers.length) g.wish.choiceT += dt;
+  if (g.wish.clearT <= 0) return;
+  g.wish.clearT = Math.max(0, g.wish.clearT - dt);
+  if (g.wish.clearT === 0) g.wish.active = null;
+}
+
 function applySeasonStart(g) {
-  if (season(g).name !== 'Spring') return;
-  const ys = g.yearStats;
-  g.postcard = {
-    id: CARD_SEQ++,
-    year: g.year,
-    antsFrom: ys.antsStart,
-    antsTo: g.ants.length,
-    harvests: ys.harvests,
-    planted: ys.planted,
-    rooms: ys.rooms,
-    score: score(g),
-    tier: colonyTier(g.ants.length),
-  };
-  g.stats.antsByYear.push(g.ants.length);
-  g.year++;
-  g.yearStats = { antsStart: g.ants.length, harvests: 0, planted: 0, rooms: 0 };
+  if (g.wish.active && !g.wish.active.completed) {
+    toast(g, `${g.wish.active.title} drifted by — another wish will come.`, false, 'all');
+  }
+  if (season(g).name === 'Spring') {
+    const ys = g.yearStats;
+    g.postcard = {
+      id: CARD_SEQ++,
+      year: g.year,
+      antsFrom: ys.antsStart,
+      antsTo: g.ants.length,
+      harvests: ys.harvests,
+      planted: ys.planted,
+      rooms: ys.rooms,
+      score: score(g),
+      tier: colonyTier(g.ants.length),
+    };
+    g.stats.antsByYear.push(g.ants.length);
+    g.year++;
+    g.yearStats = { antsStart: g.ants.length, harvests: 0, planted: 0, rooms: 0 };
+  }
+  beginWishChoice(g);
 }
 
 function checkMilestone(g) {
@@ -740,6 +900,7 @@ function tick(g, dt) {
     applySeasonStart(g);
   }
   updateWeather(g);
+  updateWish(g, dt);
   updateSources(g, dt);
 
   for (const e of g.edges) e.traffic = Math.max(0, (e.traffic || 0) - dt * 0.08);
@@ -756,14 +917,32 @@ function tick(g, dt) {
 
 // ---------- player commands ----------
 function roomCost(kind) {
-  return kind === 'garden'
-    ? { type: 'leaves', amount: 2 }
-    : { type: 'nectar', amount: 2 };
+  if (kind === 'garden') return { nectar: 0, leaves: 2 };
+  if (kind === 'nursery') return { nectar: 2, leaves: 0 };
+  return { nectar: 2, leaves: 2 };
 }
 
 function command(g, role, cmd) {
   if (g.gameOver || !cmd) return;
   if (g.stats.cmds[role] !== undefined) g.stats.cmds[role]++;
+
+  // A seasonal wish is a shared decision. Either human may choose; the first
+  // tap wins, while partner bots deliberately wait a few seconds.
+  if (cmd.type === 'wish') {
+    const offer = g.wish.offers.find(item => item.type === cmd.wish);
+    if (!offer) return;
+    g.wish.active = {
+      ...offer,
+      target: { ...offer.target },
+      progress: { nectar: 0, leaves: 0 },
+      completed: false,
+    };
+    g.wish.offers = [];
+    g.stats.wishChoices++;
+    const chooser = role === 'burrow' ? 'Burrow' : 'Bloom';
+    toast(g, `${chooser} chose ${offer.icon} ${offer.title} — ${offer.ask.toLowerCase()}.`, false, 'all');
+    return;
+  }
 
   if (role === 'bloom') {
     if (cmd.type === 'route' || cmd.type === 'edge') {
@@ -819,20 +998,30 @@ function command(g, role, cmd) {
   if (role !== 'burrow') return;
 
   if (cmd.type === 'focus') {
-    const next = cmd.focus === 'nursery' ? 'nursery' : 'garden';
+    const next = ['garden', 'nursery', 'pantry'].includes(cmd.focus) ? cmd.focus : 'garden';
     if (next !== g.focus) {
       g.focus = next;
       g.stats.focusChanges++;
       g.stats.tends = g.stats.focusChanges;
-      toast(g, `The colony's hum settles into the ${next === 'garden' ? 'mushroom gardens' : 'nurseries'}.`, false, 'burrow');
+      const name = next === 'garden' ? 'mushroom gardens' : (next === 'nursery' ? 'nurseries' : 'pantry paths');
+      toast(g, `The colony's hum settles into the ${name}.`, false, 'burrow');
     }
+    return;
+  }
+
+  if (cmd.type === 'brood') {
+    g.broodOpen = !g.broodOpen;
+    g.stats.broodChanges++;
+    toast(g, g.broodOpen
+      ? 'Nurseries reopened — nectar and fungus may flow into brood.'
+      : 'Nurseries will rest after this cycle while the pantry builds reserves.', false, 'burrow');
     return;
   }
 
   const c = cmd.c | 0, r = cmd.r | 0;
 
   if (cmd.type === 'room' || cmd.type === 'build') {
-    const kind = cmd.kind === 'garden' ? 'garden' : 'nursery';
+    const kind = ['garden', 'nursery', 'larder'].includes(cmd.kind) ? cmd.kind : 'nursery';
     if (c < 0 || r < 0 || c >= GRID.cols || r >= GRID.rows) return;
 
     // Compatibility: an already-dug empty tunnel can become a room directly.
@@ -847,11 +1036,14 @@ function command(g, role, cmd) {
       return;
     }
     const cost = roomCost(kind);
-    if (g.store[cost.type] < cost.amount) {
-      toast(g, `${kind === 'garden' ? 'A garden needs 2🍃 leaves.' : 'A nursery needs 2🍯 nectar.'} Ask Bloom to open that trail.`, true, 'burrow');
+    if (g.store.nectar < cost.nectar || g.store.leaves < cost.leaves) {
+      const ask = kind === 'garden' ? 'A garden needs 2🍃 leaves.'
+        : (kind === 'nursery' ? 'A nursery needs 2🍯 nectar.' : 'A larder needs 2🍯 nectar and 2🍃 leaves.');
+      toast(g, `${ask} Ask Bloom to open the needed trail.`, true, 'burrow');
       return;
     }
-    g.store[cost.type] -= cost.amount;
+    g.store.nectar -= cost.nectar;
+    g.store.leaves -= cost.leaves;
     if (emptyTunnel) {
       g.grid[r][c].kind = kind;
       g.grid[r][c].glowT = 2;
@@ -874,6 +1066,10 @@ function publicState(g) {
     if (cell.kind === 'nursery') {
       rooms.push(roomState(g, cell, c, r));
       return 'N';
+    }
+    if (cell.kind === 'larder') {
+      rooms.push(roomState(g, cell, c, r));
+      return 'L';
     }
     return '.';
   }).join(''));
@@ -902,12 +1098,38 @@ function publicState(g) {
     route: { used: g.edges.length, cap: routeCap(g) },
     room: { used: roomUsed, cap: roomCap(g) },
     need,
+    nextSeason: SEASONS[(g.seasonIdx + 1) % SEASONS.length].name,
 
     store: { ...g.store },
+    pantryCap: pantryCaps(g),
+    demand: demandForecast(g),
     dock: { ...g.dock },
     seeds: { store: g.seedStore, ledge: g.ledge },
     seedProgress: { now: g.seedAcc, next: seedThreshold(g) },
     focus: g.focus,
+    workers: g.focus === 'garden'
+      ? { pantry: 1, garden: 4, nursery: 1 }
+      : (g.focus === 'nursery'
+        ? { pantry: 1, garden: 1, nursery: 4 }
+        : { pantry: 4, garden: 1, nursery: 1 }),
+    larders: countKind(g, 'larder'),
+    broodOpen: g.broodOpen,
+    wish: {
+      offers: g.wish.offers.map(item => ({
+        type: item.type, icon: item.icon, title: item.title,
+        ask: item.ask, reward: item.reward, target: { ...item.target },
+      })),
+      active: g.wish.active ? {
+        type: g.wish.active.type,
+        icon: g.wish.active.icon,
+        title: g.wish.active.title,
+        ask: g.wish.active.ask,
+        reward: g.wish.active.reward,
+        target: { ...g.wish.active.target },
+        progress: { ...g.wish.active.progress },
+        completed: !!g.wish.active.completed,
+      } : null,
+    },
     insidePace: Math.round(insidePace(g) * 100) / 100,
 
     queen: { ...g.queen },
@@ -929,6 +1151,8 @@ function publicState(g) {
       amt: s.amt,
       max: s.max,
       pl: s.planted ? 1 : 0,
+      trait: s.trait,
+      favored: sourceFavored(g, s) ? 1 : 0,
       sprout: s.sproutT > 0 ? Math.ceil(s.sproutT) : 0,
       active: activeEdge(g, s.id) ? 1 : 0,
     })),
@@ -951,6 +1175,9 @@ function publicState(g) {
       planted: g.stats.flowersPlanted,
       tends: g.stats.tends,
       focusChanges: g.stats.focusChanges,
+      wishChoices: g.stats.wishChoices,
+      wishesCompleted: g.stats.wishesCompleted,
+      broodChanges: g.stats.broodChanges,
       delivered: g.stats.delivered,
     },
     postcard: g.postcard,
@@ -961,12 +1188,24 @@ function publicState(g) {
 }
 
 function roomState(g, cell, c, r) {
+  if (cell.kind === 'larder') {
+    return {
+      c, r, kind: cell.kind, active: 0, progress: 0, cycles: 0,
+      pace: 0, bonus: 0, focused: 0, glow: cell.glowT > 0 ? 1 : 0, waiting: null,
+    };
+  }
   const total = cell.kind === 'garden' ? GARDEN_TIME : NURSERY_TIME;
   let waiting = null;
+  if (cell.active && cell.kind === 'garden' && cell.progress >= total
+    && g.store.fungus >= pantryCaps(g).fungus) waiting = 'space';
   if (!cell.active) {
-    if (cell.kind === 'garden' && g.store.leaves < 1) waiting = 'leaf';
+    if (cell.kind === 'garden') {
+      if (g.store.fungus >= pantryCaps(g).fungus) waiting = 'space';
+      else if (g.store.leaves < 1) waiting = 'leaf';
+    }
     if (cell.kind === 'nursery') {
-      if (g.store.nectar < 2) waiting = 'nectar';
+      if (!g.broodOpen) waiting = 'reserved';
+      else if (g.store.nectar < 2) waiting = 'nectar';
       else if (g.store.fungus < 1) waiting = 'fungus';
     }
   }
@@ -1010,7 +1249,9 @@ module.exports = {
   routeCap,
   roomCap,
   roomCount,
+  pantryCaps,
   resourceNeed,
+  sourceFavored,
   buildFrontier,
   frostRow,
   dampRow,

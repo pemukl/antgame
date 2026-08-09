@@ -1,4 +1,4 @@
-// A gentle partner bot for Bloom & Burrow v15.
+// A gentle partner bot for Bloom & Burrow v18.
 // It makes the same infrequent, structural decisions as a person: commit one
 // forager to a trail, root a favourite patch, arrange rooms, and shift focus.
 
@@ -9,7 +9,9 @@ const {
   routeCap,
   roomCap,
   roomCount,
+  pantryCaps,
   resourceNeed,
+  sourceFavored,
   GRID,
 } = require('./game');
 
@@ -20,7 +22,7 @@ const ROOM_SITES = [
 ];
 
 function newBotState() {
-  return { thinkT: 0, routeT: 0, focusT: 0 };
+  return { thinkT: 0, routeT: 0, focusT: 0, broodT: 0 };
 }
 
 function hasActiveRoute(g, id) { return g.edges.some(e => e.b === id); }
@@ -31,8 +33,8 @@ function meadowAct(g, st) {
     const patch = g.sources
       .filter(s => !s.planted)
       .sort((a, b) => {
-        const av = (sourceGood(a) === wanted ? 20 : 0) + a.max - a.amt;
-        const bv = (sourceGood(b) === wanted ? 20 : 0) + b.max - b.amt;
+        const av = (sourceGood(a) === wanted ? 20 : 0) + (sourceFavored(g, a) ? 10 : 0) + a.max - a.amt;
+        const bv = (sourceGood(b) === wanted ? 20 : 0) + (sourceFavored(g, b) ? 10 : 0) + b.max - b.amt;
         return bv - av;
       })[0];
     if (patch) {
@@ -52,11 +54,12 @@ function meadowAct(g, st) {
     const alternative = g.sources
       .filter(s => !hasActiveRoute(g, s.id) && s.amt > Math.max(3, s.max * 0.55))
       .sort((a, b) => {
-        const av = (sourceGood(a) === wanted ? 20 : 0) + a.amt;
-        const bv = (sourceGood(b) === wanted ? 20 : 0) + b.amt;
+        const av = (sourceGood(a) === wanted ? 20 : 0) + (sourceFavored(g, a) ? 14 : 0) + a.amt;
+        const bv = (sourceGood(b) === wanted ? 20 : 0) + (sourceFavored(g, b) ? 14 : 0) + b.amt;
         return bv - av;
       })[0];
-    if (open && alternative && (open.amt === 0 || sourceGood(open) !== wanted)) {
+    if (open && alternative && (open.amt === 0 || sourceGood(open) !== wanted
+      || (sourceFavored(g, alternative) && !sourceFavored(g, open)))) {
       command(g, 'bloom', { type: 'route', id: open.id });
       command(g, 'bloom', { type: 'route', id: alternative.id });
       st.routeT = 12;
@@ -67,8 +70,8 @@ function meadowAct(g, st) {
   const candidate = g.sources
     .filter(s => !hasActiveRoute(g, s.id))
     .sort((a, b) => {
-      const av = (sourceGood(a) === wanted ? 20 : 0) + a.amt + (a.planted ? 4 : 0);
-      const bv = (sourceGood(b) === wanted ? 20 : 0) + b.amt + (b.planted ? 4 : 0);
+      const av = (sourceGood(a) === wanted ? 20 : 0) + (sourceFavored(g, a) ? 14 : 0) + a.amt + (a.planted ? 4 : 0);
+      const bv = (sourceGood(b) === wanted ? 20 : 0) + (sourceFavored(g, b) ? 14 : 0) + b.amt + (b.planted ? 4 : 0);
       return bv - av;
     })[0];
   if (candidate) {
@@ -102,12 +105,44 @@ function adjacentGardens(g, c, r) {
 function burrowAct(g, st) {
   const gardens = g.grid.flat().filter(c => c.kind === 'garden').length;
   const nurseries = g.grid.flat().filter(c => c.kind === 'nursery').length;
+  const larders = g.grid.flat().filter(c => c.kind === 'larder').length;
+
+  if (g.wish.offers.length && g.wish.choiceT >= 4) {
+    const unrooted = g.sources.some(source => !source.planted);
+    const scored = g.wish.offers.map(offer => {
+      let value = 0;
+      if (offer.type === 'brood') value = nurseries * 2 + g.store.fungus * 1.5 - g.store.nectar * 0.15;
+      if (offer.type === 'mulch') value = gardens + Math.max(0, nurseries * 2 - g.store.fungus) + (unrooted ? 3 : 0);
+      if (offer.type === 'weave') value = 4 + Math.min(g.store.nectar, g.store.leaves) * 0.2;
+      return { offer, value };
+    }).sort((a, b) => b.value - a.value);
+    command(g, 'burrow', { type: 'wish', wish: scored[0].offer.type });
+    return;
+  }
+
+  if (st.broodT <= 0) {
+    const broodWish = g.wish.active && g.wish.active.type === 'brood' && !g.wish.active.completed;
+    const buffer = Math.max(2, Math.ceil(nurseries * 0.8));
+    const shouldOpen = broodWish
+      ? g.store.fungus >= 1 && g.store.nectar >= 2
+      : g.store.fungus >= buffer && g.store.nectar >= Math.max(2, nurseries * 2);
+    if (shouldOpen !== g.broodOpen) {
+      command(g, 'burrow', { type: 'brood' });
+      st.broodT = 18;
+      return;
+    }
+  }
 
   if (st.focusT <= 0) {
     const fungusBuffer = Math.max(2, nurseries * 1.4);
-    const desired = g.store.fungus < fungusBuffer || g.store.leaves > g.store.nectar + 3
-      ? 'garden'
-      : 'nursery';
+    const caps = pantryCaps(g);
+    const pantryHasRoom = g.store.nectar < caps.nectar || g.store.leaves < caps.leaves;
+    const dockPressure = g.dock.nectar + g.dock.leaves >= 7;
+    const desired = dockPressure && pantryHasRoom
+      ? 'pantry'
+      : (g.store.fungus < fungusBuffer || g.store.leaves > g.store.nectar + 3
+        ? 'garden'
+        : 'nursery');
     if (desired !== g.focus) {
       command(g, 'burrow', { type: 'focus', focus: desired });
       st.focusT = 16;
@@ -116,8 +151,17 @@ function burrowAct(g, st) {
   }
 
   if (roomCount(g) + g.builds.length >= roomCap(g)) return;
-  const kind = gardens <= nurseries ? 'garden' : 'nursery';
-  const canPay = kind === 'garden' ? g.store.leaves >= 2 : g.store.nectar >= 2;
+  const caps = pantryCaps(g);
+  const pressure = g.dock.nectar + g.dock.leaves >= 8
+    || g.store.nectar >= caps.nectar * 0.9
+    || g.store.leaves >= caps.leaves * 0.9
+    || g.store.fungus >= caps.fungus * 0.9;
+  const desiredLarders = Math.min(3, Math.floor((gardens + nurseries) / 5));
+  const kind = (larders < desiredLarders || (pressure && larders < 3))
+    ? 'larder'
+    : (gardens <= nurseries ? 'garden' : 'nursery');
+  const canPay = kind === 'garden' ? g.store.leaves >= 2
+    : (kind === 'nursery' ? g.store.nectar >= 2 : g.store.nectar >= 2 && g.store.leaves >= 2);
   if (!canPay) return;
 
   const site = ROOM_SITES
@@ -127,8 +171,8 @@ function burrowAct(g, st) {
       const bGardens = adjacentGardens(g, bc, br);
       const aHearth = Math.max(Math.abs(ac - 4), Math.abs(ar - 2)) <= 1 ? 1 : 0;
       const bHearth = Math.max(Math.abs(bc - 4), Math.abs(br - 2)) <= 1 ? 1 : 0;
-      const aScore = kind === 'garden' ? aGardens : aGardens * 2 + aHearth;
-      const bScore = kind === 'garden' ? bGardens : bGardens * 2 + bHearth;
+      const aScore = kind === 'garden' ? aGardens : (kind === 'nursery' ? aGardens * 2 + aHearth : -aHearth);
+      const bScore = kind === 'garden' ? bGardens : (kind === 'nursery' ? bGardens * 2 + bHearth : -bHearth);
       return bScore - aScore;
     })[0];
   if (site) command(g, 'burrow', { type: 'room', kind, c: site[0], r: site[1] });
@@ -139,6 +183,7 @@ function act(g, role, st, dt) {
   st.thinkT += dt;
   st.routeT = Math.max(0, st.routeT - dt);
   st.focusT = Math.max(0, st.focusT - dt);
+  st.broodT = Math.max(0, st.broodT - dt);
   if (st.thinkT < 1.5) return;
   st.thinkT = 0;
   if (role === 'bloom') meadowAct(g, st);
