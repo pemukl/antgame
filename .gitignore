@@ -1,3 +1,5 @@
 server/server.log
 server/server.pid
 server/chronicle.json
+server/colony.json
+server/colony.json.tmp

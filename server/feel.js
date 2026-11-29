@@ -1,76 +1,91 @@
-// Feel metrics for v19 "the meadow breathes".
-// Measures whether the shared loop stays visible and whether both players keep
-// making a small number of meaningful actions rather than fighting upkeep.
-// Usage: node feel.js [years] [runs]
+// Design checks for v22 "many hands" (see "How we will know" in DESIGN.md).
+// Usage: node server/feel.js [runs] [years]
 
 'use strict';
 
-const game = require('./game');
+const G = require('./game');
 const bot = require('./bot');
 
-const YEARS = +(process.argv[2] || 5);
-const RUNS = +(process.argv[3] || 8);
+const RUNS = +(process.argv[2] || 4);
+const YEARS = +(process.argv[3] || 1);
 const DT = 0.05;
 
-function run() {
-  const g = game.createGame();
+function run(opts = {}) {
+  const g = G.createGame();
+  if (opts.tune) g.tune = opts.tune;
   const bloom = bot.newBotState();
   const burrow = bot.newBotState();
   let t = 0;
-  let roomActive = 0;
-  let meadowMoving = 0;
-  let bothHalves = 0;
-  let firstRoute = null;
-  let firstRoom = null;
-  let firstBirth = null;
-  const startRooms = game.roomCount(g);
-
+  let roomOn = 0, meadowOn = 0;
+  let quietBefore = null, quietCheck = null;
+  const quiet = opts.quietAt ? [opts.quietAt, opts.quietAt + 180] : null;
   while (g.year <= YEARS) {
-    bot.act(g, 'bloom', bloom, DT);
-    bot.act(g, 'burrow', burrow, DT);
-    game.tick(g, DT);
+    const silent = quiet && t >= quiet[0] && t < quiet[1];
+    if (!silent) { bot.act(g, 'bloom', bloom, DT); bot.act(g, 'burrow', burrow, DT); }
+    if (quiet && quietBefore === null && t >= quiet[0]) quietBefore = snapshot(g);
+    if (quiet && quietCheck === null && t >= quiet[1]) quietCheck = snapshot(g);
+    G.tick(g, DT);
     t += DT;
-
-    const roomOn = g.grid.flat().some(cell => cell.kind && cell.active);
-    const meadowOn = g.ants.some(ant => ant.side === 'out' && ant.state !== 'idleOut');
-    if (roomOn) roomActive += DT;
-    if (meadowOn) meadowMoving += DT;
-    if (roomOn && meadowOn) bothHalves += DT;
-    if (firstRoute === null && g.edges.length) firstRoute = t;
-    if (firstRoom === null && game.roomCount(g) > startRooms) firstRoom = t;
-    if (firstBirth === null && g.stats.births) firstBirth = t;
+    if (G.roomCells(g).some(({ cell }) => cell.batches.some(b => b.active))) roomOn += DT;
+    if (g.ants.some(a => a.side === 'out')) meadowOn += DT;
   }
-
+  const minutes = t / 60;
+  const pt = g.stats.pinchT;
+  const pinchTotal = pt.meadow + pt.nest + pt.anyone + pt.none;
   return {
-    ants: g.ants.length,
-    firstRoute: firstRoute || t,
-    firstRoom: firstRoom || t,
-    firstBirth: firstBirth || t,
-    roomUptime: roomActive / t,
-    meadowUptime: meadowMoving / t,
-    sharedUptime: bothHalves / t,
-    bloomActions: g.stats.cmds.bloom / (t / 60),
-    burrowActions: g.stats.cmds.burrow / (t / 60),
-    giftsUp: g.stats.flowersPlanted,
-    giftsDown: g.stats.delivered,
-    wishes: g.stats.wishesCompleted,
+    hands: g.ants.length,
+    minutes,
+    projects: g.stats.projects,
+    flights: g.stats.flights,
+    meadowShare: pt.meadow / pinchTotal,
+    nestShare: pt.nest / pinchTotal,
+    anyoneShare: pt.anyone / pinchTotal,
+    humming: pt.none / pinchTotal,
+    flipsPerMin: g.stats.pinchFlips / minutes,
+    bloomApm: g.stats.cmds.bloom / minutes,
+    burrowApm: g.stats.cmds.burrow / minutes,
+    roomUp: roomOn / t,
+    meadowUp: meadowOn / t,
+    sown: g.stats.sown,
+    enriched: g.stats.enriched,
+    quiet: quietBefore && quietCheck ? { before: quietBefore, after: quietCheck } : null,
   };
 }
 
-const results = Array.from({ length: RUNS }, run);
-const avg = fn => results.reduce((sum, item) => sum + fn(item), 0) / results.length;
+function snapshot(g) {
+  return {
+    hands: g.ants.length,
+    goods: G.GOODS.reduce((n, k) => n + g.store[k], 0) + g.compost + g.nestCompost,
+    harvests: g.stats.harvests,
+    births: g.stats.births,
+  };
+}
 
-console.log(`=== little-hum feel · ${RUNS} runs × ${YEARS} years ===`);
-console.log(`end colony          ${avg(r => r.ants).toFixed(1)} ants`);
-console.log(`first trail         ${avg(r => r.firstRoute).toFixed(1)}s`);
-console.log(`first new room      ${avg(r => r.firstRoom).toFixed(1)}s`);
-console.log(`first birth         ${avg(r => r.firstBirth).toFixed(1)}s`);
+const avg = (rs, f) => rs.reduce((n, r) => n + f(r), 0) / rs.length;
+const pct = v => `${(v * 100).toFixed(0)}%`;
+
+const base = Array.from({ length: RUNS }, () => run());
+const meadowUp = Array.from({ length: RUNS }, () => run({ tune: { meadow: 1.2 } }));
+const nestUp = Array.from({ length: RUNS }, () => run({ tune: { nest: 1.2 } }));
+const wine = run({ quietAt: 600 });
+
+const h = avg(base, r => r.hands);
+console.log(`=== many hands · ${RUNS} runs × ${YEARS} year(s) ===`);
+console.log(`year length         ${avg(base, r => r.minutes / YEARS).toFixed(1)} min`);
+console.log(`hands at end        ${h.toFixed(1)}`);
+console.log(`projects / flights  ${avg(base, r => r.projects).toFixed(1)} / ${avg(base, r => r.flights).toFixed(1)}`);
+console.log(`sown / enriched     ${avg(base, r => r.sown).toFixed(1)} / ${avg(base, r => r.enriched).toFixed(1)}`);
+console.log(`rooms / meadow up   ${pct(avg(base, r => r.roomUp))} / ${pct(avg(base, r => r.meadowUp))}`);
 console.log('');
-console.log(`meadow moving       ${(avg(r => r.meadowUptime) * 100).toFixed(1)}%`);
-console.log(`rooms working       ${(avg(r => r.roomUptime) * 100).toFixed(1)}%`);
-console.log(`both humming        ${(avg(r => r.sharedUptime) * 100).toFixed(1)}%`);
-console.log('');
-console.log(`Bloom actions/min   ${avg(r => r.bloomActions).toFixed(1)}`);
-console.log(`Burrow actions/min  ${avg(r => r.burrowActions).toFixed(1)}`);
-console.log(`handoffs down/up    ${avg(r => r.giftsDown).toFixed(0)} goods / ${avg(r => r.giftsUp).toFixed(1)} rooted gifts`);
-console.log(`wishes completed    ${avg(r => r.wishes).toFixed(1)}`);
+const mGain = avg(meadowUp, r => r.hands) / h - 1;
+const nGain = avg(nestUp, r => r.hands) / h - 1;
+console.log(`supply matters      meadow +20% → ${pct(mGain)} hands · nest +20% → ${pct(nGain)}   (want ≥ 5% each)`);
+const ms = avg(base, r => r.meadowShare), ns = avg(base, r => r.nestShare);
+console.log(`the seesaw          pinch on meadow ${pct(ms)} · nest ${pct(ns)} · anyone ${pct(avg(base, r => r.anyoneShare))} · humming ${pct(avg(base, r => r.humming))}`);
+console.log(`                    side flips ${avg(base, r => r.flipsPerMin).toFixed(2)}/min   (want neither side > 60%, ≥ 0.5 flips/min)`);
+const ba = avg(base, r => r.bloomApm), ua = avg(base, r => r.burrowApm);
+console.log(`even hands          Bloom ${ba.toFixed(2)}/min · Burrow ${ua.toFixed(2)}/min   (want 1–3 each, within 2×)`);
+if (wine.quiet) {
+  const { before, after } = wine.quiet;
+  console.log(`glass of wine       3 quiet min: goods ${before.goods}→${after.goods}, harvests +${after.harvests - before.harvests}, births +${after.births - before.births}, hands ${before.hands}→${after.hands}`);
+}

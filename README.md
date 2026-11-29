@@ -1,85 +1,70 @@
 # Bloom & Burrow
 
-A cozy two-player ant-colony simulation. One player tends the meadow, the
-other shapes the burrow, and everything they make crosses the same little dock.
+A cozy two-player colony for an evening on the sofa. One player tends the
+meadow, the other runs the nest, and each half makes what the other needs.
+`DESIGN.md` explains why it is shaped this way.
 
-## The whole game
+## The loop
 
-**Bloom** commits one forager to each open scent trail, and that forager stays
-there — what reaches the pantry is exactly the mix Bloom routed. The eight
-meadow patches are permanent, but they only recover while resting: a worked
-patch just trickles, while an idle one refills in about half a minute.
+```
+Bloom sends foragers  → nectar 🍯, leaves 🍃, resin 🟠 cross the dock
+Burrow sends tenders  → gardens make mushrooms 🍄 and compost 🟤
+                      → nurseries hatch new hands, honey pots make honey
+dock hands carry compost up → Bloom enriches patches and sows new ones
+new hands nap on the shared doorstep until either of you calls one
+anything the pantry can spare flows into the shared project
+```
 
-How full a patch is decides what a trip is worth — brimming carries **2**,
-steady **1**, and a thin patch makes the forager work slowly for one. A season
-or weather affinity doubles that again, so a brimming favoured patch pays **4**
-a trip and burns out in three. The colony sustains at most five trails, so
-three patches are always breathing.
+**Tap anything to see what it does.** Every patch, plot, room, dig spot and
+the dock opens a small card: what it is, what it turns into what, how fast,
+what it is waiting for, and big **− / +** buttons for its ants. With a mouse,
+hovering shows the same card in compact form. Decisions stand: nothing needs
+re-tapping to keep running. If nobody is napping, + moves an ant from your
+quietest place, and the card says so before you press it.
 
-So Bloom works a rotation: skim patches while they are brimming, move foragers
-on before they run thin, and keep rested patches in reserve for a colony wish
-or a rain window. A patch picked bare is never lost — its forager just waits by
-the dock until you move it. A forager that keeps the same patch learns the way and walks up to 40% faster,
-so staying put has a case too and every rotation is a judgement.
+- **Bloom** sends foragers from a patch's card. Crowding shares a patch, so
+  spreading out pays (the card shows what one more forager would add).
+  Compost from the nest enriches a patch, or sows an empty plot from the
+  plot's card; each plot's soil decides which season favours it.
+- **Burrow** sends tenders from a room's card. A room with nobody in it
+  rests, and a second tender speeds it up by half. The dock crew (− / + in
+  the bar, or the dock's card) carries goods down and compost up. Tapping a
+  dashed square around the nest offers gardens, nurseries and, later, honey
+  pots, with each recipe and cost.
 
-Rare root-seeds from Burrow buy one of three things, which is Bloom's real
-build: **root** a patch to enlarge it, drop a **waystation** whose shuttle
-hauls ten goods at a time from the patches in its ring, or grow a **hedgerow**
-so its ring rests back far faster. Three works fit in a meadow, their rings
-overlap, and no two colonies look alike.
+**The pinch** is the line under the top bar. It names the one thing holding
+the colony back and whose move it is; when it is yours, the spots on your
+board that would fix it glow softly. Tap any good on the shared strip to
+ask your partner for it. **The project** card takes whatever the pantry can
+spare. When it finishes, you both tap the same card to pick the next one.
 
-**Burrow** places three kinds of chamber:
+**An evening is a year**: three ten-minute seasons and a four-minute winter.
+Each season one of you picks a gift for the other's half. In winter the
+foragers come home and keep the rooms company. Then any princesses take
+flight and a postcard goes on the shelf. The colony is saved and opens on the
+next spring.
 
-- 🍄 **Gardens** consume 1🍃 leaf to make 1🍄 fungus and root progress.
-- ♡ **Nurseries** consume 2🍯 nectar + 1🍄 fungus to hatch one ant.
-- ▣ **Larders** cost 2🍯 + 2🍃 and permanently add 6 capacity for each raw
-  ingredient and 3 for fungus.
+Nothing can die, decay, or be lost. Either player can pause or set the pace
+from ½× to 3×.
 
-The nest has one shared six-crew **Work Shift**. Four crews can concentrate on
-gardens, nurseries, or pantry hauling while one remains on each other job.
-Production focus speeds its chosen rooms; pantry focus doubles carrying loads
-and makes haulers 45% faster, at the cost of slower rooms. Placement matters
-too: gardens strengthen neighbouring gardens, while nurseries thrive beside
-gardens and the warm hearth.
+## Learning as you go
 
-Rooms work up to 50% faster when the ingredient they eat is plentiful, and
-goods delivered into a full pantry turn into root-seed progress rather than
-going to waste — so a generous meadow always buys something.
+Nobody needs to read this README to play. A new player sees only the board
+and a short lesson card. Each piece of the interface (the stores, the pinch
+line, compost, the dock crew, building tools, the project, gifts) appears
+when its lesson introduces it, at the moment it first matters, with a
+pulsing ring showing where to tap. **?** recaps everything learned so far and
+can replay the tutorial or reveal everything at once.
 
-The pantry has tight finite capacity; milestones add a little breathing room,
-but Larders are the main way to expand it. A shared supply strip keeps a
-compact recipe key beside the ingredients demanded by the next room cycles,
-and current stock versus capacity. When fungus storage fills, mature
-gardens wait rather than wasting their harvest. Burrow can also put nurseries
-into **Reserve** after their current cycle, saving nectar and fungus for a
-planned brood push or seasonal wish.
+## Seats
 
-At the start of Spring, Summer, and Autumn, Burrow chooses one of two **colony
-wishes**. The ask grows with the colony, so answering one means pointing a
-rested meadow at a single good for a season. Bloom decides whether to pursue it
-or exploit temporarily abundant patches. Completing the wish gives a
-room-type-specific burst; missing it has no penalty.
-
-The colony has one shared clock. Either player can pause it, or set the pace
-from ½× to 3× with the button beside the pause control — the meadow, the
-seasons and the nest all move together, so the two of you always watch the same
-moment.
-
-Rooms work automatically—there is nothing to tend one click at a time. More
-ants unlock a few more foragers and chamber spaces, so the shared loop stays
-small and readable:
-
-`rotated trails → pantry → gardens → roots → stronger patches → nurseries → ants`
-
-Nectar and leaves wait in separate lanes on the dock, so over-routing one good
-backs that lane up in plain sight without ever stalling the other. The meadow
-holds five flower patches to three leaf piles, because every ant costs 2🍯 and
-— through one mushroom — 1🍃.
-
-There are no death spirals or upkeep traps. Shortages, full storage, and
-reserved nurseries create soft bottlenecks: rooms simply wait and show why.
-Winter brings the foragers home and makes the nest hum faster. The simulation
-pauses whenever either human is away.
+- Open the page and choose a seat. A seat held by the bot can be taken
+  anytime. If the other seat is empty, the bot simply moves across.
+- **⇄** in the top bar (or **Switch seats** in the pause menu) swaps seats
+  with whoever holds the other one: your partner, the bot, or nobody.
+- A page keeps its seat across reloads and server restarts. A seat whose
+  page has gone quiet for 12 seconds is free again, so a stale tab can never
+  lock anyone out.
 
 ## Play locally
 
@@ -87,26 +72,22 @@ pauses whenever either human is away.
 node server/server.js
 ```
 
-Open <http://localhost:8420> in two browsers and choose opposite roles. For a
-solo preview, choose a role and invite the gentle bot partner, or open:
+Open <http://localhost:8420> in two browsers and choose opposite seats. For a
+solo evening choose a seat and invite the bot, or open
+<http://localhost:8420/?role=bloom&bot=1>.
 
-```text
-http://localhost:8420/?role=bloom&bot=1
-```
-
-`PORT` moves the server, and `SPEED=N` only chooses where the in-game pace dial
-starts. `DEMO=1` puts a bot on *both* roles for watching the simulation — it is
-a development flag, not a way to play.
+`PORT` moves the server, `SPEED=N` sets where the pace dial starts, `SAVE=path`
+moves the colony save (default `server/colony.json`), and `DEMO=1` puts bots
+on both seats for watching.
 
 ## Checks
 
 ```sh
-node --check server/game.js
-node --check web/client.js
-node server/harness.js 6 8
-node server/feel.js 5 8
+node --check server/game.js && node --check web/client.js
+node server/harness.js 1     # one bot-played year, season by season
+node server/feel.js 8 1      # the design checks from DESIGN.md
 ```
 
-The server is dependency-free: `server/game.js` owns the simulation,
-`server/server.js` handles roles and streams state over SSE, and `web/` is a
+The server has no dependencies. `server/game.js` is the simulation,
+`server/server.js` handles seats, saving and the SSE stream, and `web/` is a
 procedurally drawn canvas client with no image assets.
