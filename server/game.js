@@ -259,8 +259,10 @@ function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 function span(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
 function sourceById(g, id) { return g.sources.find(s => s.id === id) || null; }
 function sourceGood(src) { return src.type === 'leaf' ? 'leaves' : src.type; }
-function toast(g, msg, bad, role) {
-  g.toasts.push({ id: nextId(), msg, bad: !!bad, role: role || 'all' });
+// Only problems with your own action, and the few shared moments worth
+// stopping for, are marked to be shown; the rest are a quiet log.
+function toast(g, msg, bad, role, important) {
+  g.toasts.push({ id: nextId(), msg, bad: !!bad, role: role || 'all', important: !!(bad || important) });
   if (g.toasts.length > 12) g.toasts.shift();
 }
 function flowIn(g, good, n) { if (g.flow[good]) g.flow[good].accIn += n; }
@@ -825,11 +827,11 @@ function checkTier(g) {
       const open = g.plots.filter(p => !p.taken);
       const plot = open.sort((a, b) => span(a, DOCK_POINT) - span(b, DOCK_POINT))[0];
       if (plot) addPatch(g, plot.i, 'resin', 1);
-      toast(g, `${TIER_AT[0]} hands! A wild pine grows in the meadow 🟠 — honey pots and a third dock place open.`, false, 'all');
+      toast(g, `${TIER_AT[0]} hands! A wild pine grows in the meadow 🟠 — honey pots and a third dock place open.`, false, 'all', true);
     } else if (g.tier === 2) {
-      toast(g, `${TIER_AT[1]} hands! Meadow works and deeper rooms open.`, false, 'all');
+      toast(g, `${TIER_AT[1]} hands! Meadow works and deeper rooms open.`, false, 'all', true);
     } else if (g.tier === 3) {
-      toast(g, `${TIER_AT[2]} hands! The Royal Cell can be built — a princess for the winter flight ♛`, false, 'all');
+      toast(g, `${TIER_AT[2]} hands! The Royal Cell can be built — a princess for the winter flight ♛`, false, 'all', true);
       if (!g.project && !g.offers.includes('royal')) g.offers = offerDeck(g);
     }
   }
@@ -900,7 +902,7 @@ function finishProject(g) {
   if (key === 'terrace') {
     for (const p of TERRACE_PLOTS) g.plots.push({ ...p, i: g.plots.length });
   }
-  toast(g, `${def.icon} ${def.title} is finished — ${def.perk.toLowerCase()}.`, false, 'all');
+  toast(g, `${def.icon} ${def.title} is finished — ${def.perk.toLowerCase()}.`, false, 'all', true);
   g.project = null;
   g.offers = offerDeck(g);
   g.votes = { bloom: null, burrow: null };
@@ -928,7 +930,7 @@ function chooseGift(g, key, by) {
   const deck = gift.forHalf === 'nest' ? NEST_GIFTS : MEADOW_GIFTS;
   g.boons[key] = true;
   if (key === 'soil') { const n = Math.min(5, COMPOST_CAP - g.compost); g.compost += n; flowIn(g, 'compost', n); }
-  toast(g, `${by === 'auto' ? 'The season chose' : (gift.chooser === 'bloom' ? 'Bloom' : 'Burrow') + ' chose'} a gift for the ${gift.forHalf}: ${deck[key].title}.`, false, 'all');
+  toast(g, `${by === 'auto' ? 'The season chose' : (gift.chooser === 'bloom' ? 'Bloom' : 'Burrow') + ' chose'} a gift for the ${gift.forHalf}: ${deck[key].title}.`, false, gift.chooser === 'bloom' ? 'burrow' : 'bloom', true);
   g.gift = null;
 }
 
@@ -1058,7 +1060,7 @@ function endYear(g) {
     meadow: g.sources.map(s => ({ x: s.x, y: s.y, t: s.type, r: s.rich })),
     nest: roomCells(g).map(({ c, r, cell }) => ({ c, r, k: cell.kind })),
   };
-  if (flights) toast(g, `♛ ${flights === 1 ? 'A princess takes' : flights + ' princesses take'} flight over the meadow.`, false, 'all');
+  if (flights) toast(g, `♛ ${flights === 1 ? 'A princess takes' : flights + ' princesses take'} flight over the meadow.`, false, 'all', true);
   g.princesses = 0;
   g.stats.antsByYear.push(g.ants.length);
   g.year++;
@@ -1153,9 +1155,17 @@ function handsAt(g, target) {
 
 // When the doorstep is empty, Send moves a hand from this player's own
 // least-productive place, so reshuffling is always one tap.
+// Hands that are free right now: napping, or already walking to the doorstep
+// after being called back (so "−" then "+" moves an ant straight across).
+function freeHands(g) {
+  return g.ants.filter(a => a.side === 'door' || (!a.job && (a.state === 'home' || a.state === 'leaving')));
+}
+
 function spareHand(g, role, target) {
   const nap = napping(g).sort((a, b) => b.napT - a.napT)[0];
   if (nap) return nap;
+  const walking = freeHands(g).find(a => a.side !== 'door');
+  if (walking) return walking;
   if (role === 'bloom') {
     let best = null, bestScore = -Infinity;
     for (const src of g.sources) {
@@ -1190,7 +1200,7 @@ function assign(g, a, target) {
     } else if (a.side === 'in') {
       if (a.state !== 'company') { routeTo(g, a, ENTRANCE); a.state = 'leaveOut'; }
     } else if (a.state !== 'toDrop' && a.state !== 'waitDock') {
-      a.state = 'toPatch';
+      a.state = a.carry ? 'toDrop' : 'toPatch';
     }
   } else {
     if (wasDoor) { a.side = 'in'; a.x = ENTRANCE.c + 0.5; a.y = ENTRANCE.r + 0.5; }
@@ -1396,6 +1406,7 @@ function publicState(g) {
       active: cell.batches.some(b => b.active) ? 1 : 0,
       progress: Math.round(clamp((cell.batches[0].progress || 0) / roomTime(g, cell.kind), 0, 1) * 100) / 100,
       bonus: Math.round(roomBonus(g, cell, c, r) * 100),
+      pace: Math.round(roomPace(g, cell, c, r) * 100) / 100,
       glow: cell.glowT > 0 ? 1 : 0,
       cycles: cell.cycles,
       waiting,
@@ -1433,6 +1444,13 @@ function publicState(g) {
     nextTier: nextTierAt(g),
     tierAt: TIER_AT,
     room: { used: roomCount(g) + g.builds.length, cap: roomCap(g) },
+    freeHands: freeHands(g).length,
+    recipes: {
+      garden: { time: roomTime(g, 'garden'), in: recipe(g, 'garden'), out: { fungus: 1, compost: g.done.heap ? 1.5 : 1 } },
+      nursery: { time: roomTime(g, 'nursery'), in: recipe(g, 'nursery'), out: { ant: 1 } },
+      honey: { time: roomTime(g, 'honey'), in: recipe(g, 'honey'), out: { honey: 1 } },
+    },
+    secondTender: SECOND_TENDER,
     dockCrew: { used: dockHands(g).length, cap: dockCap(g), present: dockHands(g).filter(a => a.side === 'in').length },
     doorstep: napping(g).length,
     broodNectar: broodNectar(g),
@@ -1472,6 +1490,7 @@ function publicState(g) {
         favored: sourceFavored(g, s) ? 1 : 0,
         fill: Math.round((1 - 0.6 * crew / Math.max(1, slots)) * 100) / 100,
         rate: Math.round(patchRate(g, s) * 10) / 10,
+        gain: Math.round((patchRate(g, s, 1) - patchRate(g, s)) * 10) / 10,
         hedge: hedged(g, s) ? 1 : 0,
         near: g.works.some(w => w.kind === 'waystation' && span(w, s) <= WORK_RADIUS) ? 1 : 0,
       };

@@ -57,15 +57,7 @@
       </div>
       <div id="compostInfo" data-learn="compost" class="meter-card" title="Compost comes up from the gardens below. Spend it on the meadow."><small>Compost</small><b>🟤 0</b></div>
       <div class="tools" role="group" aria-label="Meadow tools">
-        <button class="tool active" data-tool="send"><span>🐜</span><span>Send<small>tap a patch</small></span></button>
-        <button class="tool" data-learn="enrich" data-tool="enrich"><span>✚</span><span>Enrich<small>3🟤 · a patch</small></span></button>
-        <button class="tool" data-learn="sow" data-tool="sow"><span>✿</span><span>Sow<small>4🟤 · a plot</small></span></button>
         <button class="tool" data-learn="works" data-tool="work"><span>⌂</span><span>Build<small>8🟤 · open ground</small></span></button>
-      </div>
-      <div id="sowPick" class="picker hidden" role="group" aria-label="What to sow">
-        <button data-sow="nectar">✿ Flowers <small>🍯</small></button>
-        <button data-sow="leaf">❦ Leaves <small>🍃</small></button>
-        <button data-sow="resin" data-learn="pine">🌲 Pine <small>🟠</small></button>
       </div>
       <div id="workPick" class="picker hidden" role="group" aria-label="What to build">
         <button data-work="waystation">⌂ Waystation <small>shorter trips</small></button>
@@ -84,19 +76,13 @@
         <small>Dock crew</small>
         <div><button id="dockMinus" aria-label="Send a dock hand to the doorstep">−</button><b id="dockInfo">1/2</b><button id="dockPlus" aria-label="Call a hand to the dock">+</button></div>
       </div>
-      <div class="tools" role="group" aria-label="Nest tools">
-        <button class="tool active" data-tool="hands"><span>🐜</span><span>Tend<small>tap a room</small></span></button>
-        <button class="tool" data-learn="build" data-tool="garden"><span>🍄</span><span>Garden<small id="costGarden">2🍃</small></span></button>
-        <button class="tool" data-learn="build" data-tool="nursery"><span>♡</span><span>Nursery<small id="costNursery">2🍯</small></span></button>
-        <button class="tool" data-learn="honey" data-tool="honey"><span>🏺</span><span>Honey pot<small id="costHoney">2🍯 1🟠</small></span></button>
-        <button class="tool" data-learn="deepen" data-tool="deepen"><span>⬇</span><span>Deepen<small>2🍯✦ 2🟠</small></span></button>
-      </div>
       <p class="role-hint" id="burrowHint"></p>
     </section>
 
     <main id="stage" class="stage">
       <canvas id="view" width="1000" height="620" aria-label="Bloom and Burrow game world"></canvas>
       <div id="canvasPrompt" class="canvas-prompt hidden"></div>
+      <div id="inspector" class="inspector hidden" role="dialog"></div>
       <div id="partnerWindow" data-learn="partner" class="partner-window hidden" title="Your partner's half, live">
         <small id="partnerLabel">Burrow's nest</small>
         <canvas id="mini" width="1000" height="620" aria-label="Your partner's half of the colony"></canvas>

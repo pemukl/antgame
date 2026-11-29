@@ -1,4 +1,47 @@
-# v23 "One thing at a time" — completed
+# v24 "Tap to see" — completed
+
+## Target feeling
+
+“I can point at anything and it tells me what it does.”
+
+## Problem
+
+- Bloom's taps were unpredictable. Tapping a full patch sent an ant home.
+  With nobody napping, a tap quietly pulled a forager off another patch. The
+  − badge was about 8px across. An ant just called back couldn't be reused
+  until it reached the doorstep.
+- Burrow had no way to read what a room processes into what.
+- Toasts and banners interrupted constantly; guidance lived in a corner card.
+
+## Changes
+
+1. Tap-to-inspect cards for patches, plots, rooms, dig spots and the dock:
+   recipe, timing with one or two tenders, status and whose move it is,
+   − / + buttons, and Enrich, Sow, Dig and Deepen in context. Hover shows the
+   compact card.
+2. The mode tools are gone: Send, Enrich, Sow, Garden, Nursery, Honey pot,
+   Deepen. Only Bloom's Build (works) remains a placement mode.
+3. Ants walking back to the doorstep are free hands, so − then + moves an
+   ant straight across.
+4. Dig spots are always faintly visible; the hovered or chosen one lights up.
+5. The pinch line says whose move it is, and on your move the fixing spots
+   glow on your board.
+6. Lessons anchor beside their target and shrink while a card is open; their
+   tasks are now "tap the glowing thing, then press +".
+7. Toasts only for your own problems and a few important shared moments;
+   births chime instead of bannering.
+
+## Result
+
+- Headless runs on desktop and phone: Bloom tap → card → + adds a forager;
+  − then + keeps the crew; hovering a room shows its recipe and batch time;
+  a dash square → Garden digs a room. No toasts fired during the onboarding
+  and there were no page errors.
+- Simulation checks unchanged within noise.
+
+---
+
+# v23 "One thing at a time" — archived
 
 ## Target feeling
 

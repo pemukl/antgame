@@ -15,21 +15,26 @@ new hands nap on the shared doorstep until either of you calls one
 anything the pantry can spare flows into the shared project
 ```
 
-**Both players have the same verb.** Tap a place to send a hand there. Tap its
-**−** badge to send one back to the doorstep. If nobody is napping, the
-hand comes from your own least-useful place. Decisions stand: nothing needs
-re-tapping to keep running.
+**Tap anything to see what it does.** Every patch, plot, room, dig spot and
+the dock opens a small card: what it is, what it turns into what, how fast,
+what it is waiting for, and big **− / +** buttons for its ants. With a mouse,
+hovering shows the same card in compact form. Decisions stand: nothing needs
+re-tapping to keep running. If nobody is napping, + moves an ant from your
+quietest place, and the card says so before you press it.
 
-- **Bloom** taps patches to send foragers. Crowding shares a patch, so
-  spreading out pays. Compost from the nest enriches a patch or sows an empty
-  plot; each plot's soil decides which season favours it.
-- **Burrow** taps rooms to send tenders. A room with nobody in it rests, and a
-  second tender speeds it up by half. The dock crew (− / + in the bar) carries
-  goods down and compost up. Gardens, nurseries and, later, honey pots are
-  dug at the glowing edges.
+- **Bloom** sends foragers from a patch's card. Crowding shares a patch, so
+  spreading out pays (the card shows what one more forager would add).
+  Compost from the nest enriches a patch, or sows an empty plot from the
+  plot's card; each plot's soil decides which season favours it.
+- **Burrow** sends tenders from a room's card. A room with nobody in it
+  rests, and a second tender speeds it up by half. The dock crew (− / + in
+  the bar, or the dock's card) carries goods down and compost up. Tapping a
+  dashed square around the nest offers gardens, nurseries and, later, honey
+  pots, with each recipe and cost.
 
 **The pinch** is the line under the top bar. It names the one thing holding
-the colony back and whose move it is. Tap any good on the shared strip to
+the colony back and whose move it is; when it is yours, the spots on your
+board that would fix it glow softly. Tap any good on the shared strip to
 ask your partner for it. **The project** card takes whatever the pantry can
 spare. When it finishes, you both tap the same card to pick the next one.
 

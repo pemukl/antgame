@@ -289,37 +289,48 @@ no ratio is obvious in advance:
 
 ## Learning the game
 
-A new player starts with a bare screen: the board, the season, the size of
-the colony, pause, help, and seat switching. **Every other piece of the
-interface belongs to a lesson and appears only when that lesson introduces
-it**, at the moment it first matters. A lesson card names one thing to do
-and finishes when the player does it. A pulsing ring on the board, or around
-a control, shows where. Information-only lessons close with “Got it”.
+**Tap anything to see what it does.** There are no tool modes for the core
+verbs. Tapping a patch, an empty plot, a room, a dashed dig square or the
+dock opens a card beside it: what it is, its recipe (“🍯🍯 + 🍄 → a new ant”),
+how long a batch takes with one or two tenders, what it is waiting for and
+whose move that is, and big **− / +** buttons for its ants. Enrich, sow, dig
+and deepen live on those cards too. A disabled button always says why
+(“needs 3🟤, you have 1”). With a mouse, hovering shows the same card in
+compact form. The board never changes meaning under a finger: an early
+build where tapping a full patch quietly sent an ant home, and tapping with
+nobody napping quietly stole one from elsewhere, was the main reason Bloom
+felt unpredictable.
 
-The basics come in order, a few seconds apart:
+**Guidance points at places, not at the player.** When the pinch line says
+it is your move, the spots on your board that would fix it glow softly: an
+untended room, the dock, patches of the scarce good, plots to sow. Lessons
+sit beside the thing they explain, with a pulsing ring and a 👇 on it, and
+shrink to a one-line reminder while a card is open. Pop-ups are limited to
+problems with your own action and a few shared moments (a tier opens, a
+project finishes, a princess flies, your partner pauses or picks your gift).
+Births ring a chime and pulse the napping counter instead of interrupting.
+
+A new player starts with a bare screen: the board, the season, the colony's
+size, pause, help and seats. Every other piece of interface belongs to a
+lesson and appears when that lesson introduces it, at the moment it first
+matters. Each lesson asks for one action and finishes when the player does
+it.
 
 | | Bloom | Burrow |
 |---|---|---|
-| 1 | Send a napping ant to a flower patch | Send a second tender into the nursery |
-| 2 | The shared stores (and what turns into what) | the same |
-| 3 | The pinch line, and whose move it is | the same |
-| 4 | Spread out: crowding shares a patch | The dock crew |
-| 5 | Compost arrives: enrich a patch | Dig a garden or nursery |
-| 6 | Sow an empty plot (soil and seasons) | — |
-| 7 | The shared project | the same |
-| 8 | The partner window, asking, pause, pace, seats | the same |
+| 1 | Tap the glowing patch, press + | Tap the nursery, press + |
+| 2 | The shared stores | the same |
+| 3 | What to do next (the pinch, and the glow) | the same |
+| 4 | Compost arrives: tap a patch, press Enrich | The dock crew (when goods queue) |
+| 5 | Tap an empty plot and sow | Tap a dashed square and dig |
+| 6 | The shared project | the same |
+| 7 | The partner window, asking, pause and seats | the same |
 
-The rest wait for their moment, and they interrupt the basics if that moment
-comes first: the first season gift, the first finished project and the vote,
-each new tier (resin and pines, honey pots, works, deepening, the Royal
-Cell), and the first winter. In a brand-new colony the first gift card waits
-four minutes, so nobody is asked to choose before they know what they are
-choosing.
-
-What a player has learned is remembered per seat in their browser, so a
-returning player sees everything at once. **?** opens a recap of every lesson
-learned so far, with buttons to replay the tutorial or reveal everything. Any
-lesson card can also skip the whole tutorial.
+The rest wait for their moment: the first season gift, the first finished
+project and the vote, each new tier, the Royal Cell, and the first winter.
+In a new colony the first gift waits four minutes. What a player has
+learned is remembered per seat; **?** recaps it and can replay the tutorial
+or reveal everything.
 
 ## What each player sees
 

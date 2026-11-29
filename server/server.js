@@ -108,7 +108,7 @@ function sendJSON(res, code, obj) {
   res.end(JSON.stringify(obj));
 }
 function note(msg) {
-  game.toasts.push({ id: Date.now() + Math.random(), msg, bad: false, role: 'all' });
+  game.toasts.push({ id: Date.now() + Math.random(), msg, bad: false, role: 'all', important: true });
   if (game.toasts.length > 12) game.toasts.shift();
 }
 const NAME = { bloom: 'Bloom', burrow: 'Burrow' };
