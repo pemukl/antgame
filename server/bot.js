@@ -1,7 +1,7 @@
-// A gentle partner bot for Bloom & Burrow v19.
+// A gentle partner bot for Bloom & Burrow v21's simple demo loop.
 // It makes the same infrequent, structural decisions as a person: work a patch
 // while it is brimming, move the forager on when it thins, root a favourite
-// patch, arrange rooms, and shift focus.
+// patch, and alternate between gardens and nurseries.
 
 'use strict';
 
@@ -10,16 +10,12 @@ const {
   routeCap,
   roomCap,
   roomCount,
-  pantryCaps,
   resourceNeed,
   sourceFavored,
   pantryFree,
   dockFree,
   patchFill,
   harvestYield,
-  placeWorkProblem,
-  workRadius,
-  worksCap,
   GRID,
 } = require('./game');
 
@@ -30,51 +26,12 @@ const ROOM_SITES = [
 ];
 
 function newBotState() {
-  return { thinkT: 0, routeT: 0, focusT: 0, broodT: 0 };
+  return { thinkT: 0, routeT: 0 };
 }
 
 function hasActiveRoute(g, id) { return g.edges.some(e => e.b === id); }
 
-// A seed can strengthen one patch or build a work that changes a whole
-// neighbourhood. The bot builds while good ground is left, then roots.
-function bestWorkSpot(g) {
-  const spots = [];
-  for (let i = 0; i < g.sources.length; i++) {
-    for (let j = i + 1; j < g.sources.length; j++) {
-      const a = g.sources[i], b = g.sources[j];
-      spots.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-      for (let k = j + 1; k < g.sources.length; k++) {
-        const c = g.sources[k];
-        spots.push({ x: (a.x + b.x + c.x) / 3, y: (a.y + b.y + c.y) / 3 });
-      }
-    }
-  }
-  let best = null;
-  for (const spot of spots) {
-    if (placeWorkProblem(g, 'waystation', spot.x, spot.y)) continue;
-    const covered = g.sources.filter(src => Math.hypot(src.x - spot.x, src.y - spot.y) <= workRadius());
-    if (covered.length < 2) continue;
-    // A waystation is worth most over patches that are a long walk from the
-    // dock; a hedgerow over the patches the pantry leans on hardest.
-    const walk = covered.reduce((sum, src) => sum + Math.hypot(975 - src.x, 310 - src.y), 0) / covered.length;
-    const score = covered.length * 60 + walk;
-    if (!best || score > best.score) best = { ...spot, score, covered: covered.length, walk };
-  }
-  return best;
-}
-
 function meadowAct(g, st) {
-  if (g.ledge > 0) {
-    const spot = bestWorkSpot(g);
-    // Build first while the meadow has open ground: works help every patch
-    // they cover, where a root only ever helps one.
-    if (spot && g.works.length < worksCap()) {
-      const kind = spot.walk > 520 ? 'waystation' : 'hedge';
-      command(g, 'bloom', { type: 'work', kind, x: Math.round(spot.x), y: Math.round(spot.y) });
-      return;
-    }
-  }
-
   if (g.ledge > 0) {
     const wanted = resourceNeed(g);
     const patch = g.sources
@@ -127,7 +84,8 @@ function meadowAct(g, st) {
     .filter(Boolean)
     .sort((a, b) => worth(a) - worth(b))[0];
   if (tired && worth(rested) > worth(tired) + 10) {
-    command(g, 'bloom', { type: 'route', id: tired.id });
+    // The same one-tap rotation a person uses: choosing the fresh patch moves
+    // the forager off the meadow's most depleted active patch automatically.
     command(g, 'bloom', { type: 'route', id: rested.id });
     st.routeT = 7;
   }
@@ -158,65 +116,11 @@ function adjacentGardens(g, c, r) {
 function burrowAct(g, st) {
   const gardens = g.grid.flat().filter(c => c.kind === 'garden').length;
   const nurseries = g.grid.flat().filter(c => c.kind === 'nursery').length;
-  const larders = g.grid.flat().filter(c => c.kind === 'larder').length;
-
-  if (g.wish.offers.length && g.wish.choiceT >= 4) {
-    const unrooted = g.sources.some(source => !source.planted);
-    const scored = g.wish.offers.map(offer => {
-      let value = 0;
-      if (offer.type === 'brood') value = nurseries * 2 + g.store.fungus * 1.5 - g.store.nectar * 0.15;
-      if (offer.type === 'mulch') value = gardens + Math.max(0, nurseries * 2 - g.store.fungus) + (unrooted ? 3 : 0);
-      if (offer.type === 'weave') value = 4 + Math.min(g.store.nectar, g.store.leaves) * 0.2;
-      return { offer, value };
-    }).sort((a, b) => b.value - a.value);
-    command(g, 'burrow', { type: 'wish', wish: scored[0].offer.type });
-    return;
-  }
-
-  if (st.broodT <= 0) {
-    const broodWish = g.wish.active && g.wish.active.type === 'brood' && !g.wish.active.completed;
-    const buffer = Math.max(2, Math.ceil(nurseries * 0.8));
-    const shouldOpen = broodWish
-      ? g.store.fungus >= 1 && g.store.nectar >= 2
-      : g.store.fungus >= buffer && g.store.nectar >= Math.max(2, nurseries * 2);
-    if (shouldOpen !== g.broodOpen) {
-      command(g, 'burrow', { type: 'brood' });
-      st.broodT = 18;
-      return;
-    }
-  }
-
-  if (st.focusT <= 0) {
-    const fungusBuffer = Math.max(2, nurseries * 1.4);
-    const caps = pantryCaps(g);
-    const pantryHasRoom = g.store.nectar < caps.nectar || g.store.leaves < caps.leaves;
-    const dockPressure = g.dock.nectar + g.dock.leaves >= 7;
-    const desired = dockPressure && pantryHasRoom
-      ? 'pantry'
-      : (g.store.fungus < fungusBuffer || g.store.leaves > g.store.nectar + 3
-        ? 'garden'
-        : 'nursery');
-    if (desired !== g.focus) {
-      command(g, 'burrow', { type: 'focus', focus: desired });
-      st.focusT = 16;
-      return;
-    }
-  }
 
   if (roomCount(g) + g.builds.length >= roomCap(g)) return;
-  const caps = pantryCaps(g);
-  // Storage only pays once there is production worth buffering: a burst of
-  // deliveries is a reason to hatch and plant more, not to line the walls.
-  const pressure = gardens + nurseries >= 4
-    && (g.store.nectar >= caps.nectar * 0.9
-      || g.store.leaves >= caps.leaves * 0.9
-      || g.store.fungus >= caps.fungus * 0.9);
-  const desiredLarders = Math.min(3, Math.floor((gardens + nurseries) / 4));
-  const kind = (larders < desiredLarders || (pressure && larders < 3))
-    ? 'larder'
-    // One garden (1🍄 per 30s) keeps roughly two nurseries (1🍄 per 65s) fed.
-    // Building them 1:1 just piles up fungus with nowhere to go.
-    : (nurseries > gardens * 1.3 ? 'garden' : 'nursery');
+  // One garden cycles about twice as often as a nursery, so a roughly even
+  // layout keeps the simple leaf → fungus → ant chain moving.
+  const kind = nurseries > gardens * 1.3 ? 'garden' : 'nursery';
   const canPay = kind === 'garden' ? g.store.leaves >= 2
     : (kind === 'nursery' ? g.store.nectar >= 2 : g.store.nectar >= 2 && g.store.leaves >= 2);
   if (!canPay) return;
@@ -239,8 +143,6 @@ function act(g, role, st, dt) {
   if (g.gameOver) return;
   st.thinkT += dt;
   st.routeT = Math.max(0, st.routeT - dt);
-  st.focusT = Math.max(0, st.focusT - dt);
-  st.broodT = Math.max(0, st.broodT - dt);
   if (st.thinkT < 1.5) return;
   st.thinkT = 0;
   if (role === 'bloom') meadowAct(g, st);

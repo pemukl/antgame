@@ -3,83 +3,34 @@
 A cozy two-player ant-colony simulation. One player tends the meadow, the
 other shapes the burrow, and everything they make crosses the same little dock.
 
-## The whole game
+## The whole demo
 
-**Bloom** commits one forager to each open scent trail, and that forager stays
-there — what reaches the pantry is exactly the mix Bloom routed. The eight
-meadow patches are permanent, but they only recover while resting: a worked
-patch just trickles, while an idle one refills in about half a minute.
+There are two roles and one loop:
 
-How full a patch is decides what a trip is worth — brimming carries **2**,
-steady **1**, and a thin patch makes the forager work slowly for one. A season
-or weather affinity doubles that again, so a brimming favoured patch pays **4**
-a trip and burns out in three. The colony sustains at most five trails, so
-three patches are always breathing.
+`Bloom routes food → Burrow turns it into rooms → nurseries hatch ants`
 
-So Bloom works a rotation: skim patches while they are brimming, move foragers
-on before they run thin, and keep rested patches in reserve for a colony wish
-or a rain window. A patch picked bare is never lost — its forager just waits by
-the dock until you move it. A forager that keeps the same patch learns the way and walks up to 40% faster,
-so staying put has a case too and every rotation is a judgement.
+**Bloom** taps flower or leaf patches to send foragers there. Gold-ringed
+patches carry more; faded patches need a rest. If every forager is already
+busy, tapping a fresh patch moves the forager from the tiredest active patch in
+the same tap. Root-seeds can permanently strengthen a favourite patch.
 
-Rare root-seeds from Burrow buy one of three things, which is Bloom's real
-build: **root** a patch to enlarge it, drop a **waystation** whose shuttle
-hauls ten goods at a time from the patches in its ring, or grow a **hedgerow**
-so its ring rests back far faster. Three works fit in a meadow, their rings
-overlap, and no two colonies look alike.
+**Burrow** places only two useful rooms:
 
-**Burrow** places three kinds of chamber:
+- 🍄 **Gardens** turn 1🍃 leaf into 1🍄 mushroom.
+- ♡ **Nurseries** turn 2🍯 nectar + 1🍄 mushroom into a new ant.
 
-- 🍄 **Gardens** consume 1🍃 leaf to make 1🍄 fungus and root progress.
-- ♡ **Nurseries** consume 2🍯 nectar + 1🍄 fungus to hatch one ant.
-- ▣ **Larders** cost 2🍯 + 2🍃 and permanently add 6 capacity for each raw
-  ingredient and 3 for fungus.
+Rooms run automatically, and neighbouring gardens help nearby rooms work a
+little faster. More ants unlock another forager or room space. There are no
+worker sliders, seasonal quests, storage buildings, or activation meters to
+manage in the demo.
 
-The nest has one shared six-crew **Work Shift**. Four crews can concentrate on
-gardens, nurseries, or pantry hauling while one remains on each other job.
-Production focus speeds its chosen rooms; pantry focus doubles carrying loads
-and makes haulers 45% faster, at the cost of slower rooms. Placement matters
-too: gardens strengthen neighbouring gardens, while nurseries thrive beside
-gardens and the warm hearth.
+The opening state starts one beat before several payoffs: Burrow can place two
+rooms immediately, and the first mushroom and new ant arrive in roughly six
+seconds. Players learn by watching the loop happen, then make the next choice.
 
-Rooms work up to 50% faster when the ingredient they eat is plentiful, and
-goods delivered into a full pantry turn into root-seed progress rather than
-going to waste — so a generous meadow always buys something.
-
-The pantry has tight finite capacity; milestones add a little breathing room,
-but Larders are the main way to expand it. A shared supply strip keeps a
-compact recipe key beside the ingredients demanded by the next room cycles,
-and current stock versus capacity. When fungus storage fills, mature
-gardens wait rather than wasting their harvest. Burrow can also put nurseries
-into **Reserve** after their current cycle, saving nectar and fungus for a
-planned brood push or seasonal wish.
-
-At the start of Spring, Summer, and Autumn, Burrow chooses one of two **colony
-wishes**. The ask grows with the colony, so answering one means pointing a
-rested meadow at a single good for a season. Bloom decides whether to pursue it
-or exploit temporarily abundant patches. Completing the wish gives a
-room-type-specific burst; missing it has no penalty.
-
-The colony has one shared clock. Either player can pause it, or set the pace
-from ½× to 3× with the button beside the pause control — the meadow, the
-seasons and the nest all move together, so the two of you always watch the same
-moment.
-
-Rooms work automatically—there is nothing to tend one click at a time. More
-ants unlock a few more foragers and chamber spaces, so the shared loop stays
-small and readable:
-
-`rotated trails → pantry → gardens → roots → stronger patches → nurseries → ants`
-
-Nectar and leaves wait in separate lanes on the dock, so over-routing one good
-backs that lane up in plain sight without ever stalling the other. The meadow
-holds five flower patches to three leaf piles, because every ant costs 2🍯 and
-— through one mushroom — 1🍃.
-
-There are no death spirals or upkeep traps. Shortages, full storage, and
-reserved nurseries create soft bottlenecks: rooms simply wait and show why.
-Winter brings the foragers home and makes the nest hum faster. The simulation
-pauses whenever either human is away.
+Nothing can die and there is no upkeep. A shortage simply makes a room wait.
+Either player can pause the shared clock or change its pace from ½× to 3×.
+Winter brings the foragers home and lets every meadow patch recover.
 
 ## Play locally
 

@@ -315,7 +315,6 @@ button:disabled { opacity: .46; cursor: default; }
   line-height: 1.4;
 }
 .role-hint b { color: #485947; }
-.burrow-bar .role-hint { display: none; }
 
 .supplybar {
   width: min(1100px, 100%);
@@ -790,6 +789,13 @@ canvas {
   .room-tool > span:last-child { display: none; }
   .bloom-bar .role-orb { display: none; }
   .bloom-bar .task-card { flex: 1; }
+  .bloom-bar { gap: 4px; }
+  .bloom-bar .task-card,
+  .bloom-bar .meter-card { min-width: 70px; padding-inline: 5px; }
+  .bloom-bar .task-card small,
+  .bloom-bar .meter-card small { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .bloom-bar .meter-card b { text-align: center; }
+  .bloom-bar .meter-card small { max-width: 88px; overflow: hidden; text-overflow: ellipsis; }
   .supplybar { min-height: 44px; padding: 4px 8px; grid-template-columns: .8fr 1fr 1.25fr; gap: 4px; }
   .recipe-card, .supply-card { padding: 3px 6px; }
   .recipe-card small, .supply-card small { font-size: 6px; }

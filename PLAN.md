@@ -1,4 +1,41 @@
-# v20 "Bloom builds too" — completed
+# v21 "One-tap rhythm" — completed
+
+## Target feeling
+
+“I tapped once, something delightful happened, and I immediately understood
+what to do next.”
+
+## Changes
+
+1. Remove the added Colony Chorus and its extra meter, boost, guide, and
+   celebration layer.
+2. Hide the demo's secondary systems: wishes, supply forecasting, work shifts,
+   nursery reserve, larders, waystations, and hedgerows.
+3. Make meadow rotation one tap: choosing a fresh patch automatically rests the
+   most depleted active patch when every forager is busy.
+4. Keep only the readable core verbs: Bloom routes and roots; Burrow places
+   Gardens and Nurseries.
+5. Start at nine ants with nearly completed starter rooms and shorten digging,
+   bringing the first room to ~1.5s and the first birth to ~6s.
+6. Give Burrow two immediate room slots; the first birth opens a third, so both
+   roles make several meaningful taps in the opening ten seconds.
+7. Give automatic room crews a balanced natural rhythm and enough pantry space
+   that the demo loop does not demand storage management.
+8. Keep the compact mobile Bloom toolbar and rewrite the coach around the two
+   core actions.
+
+## Result
+
+- First trail: ~1.5 seconds with the solo bot (immediate for a human tap).
+- First room: ~1.5 seconds.
+- First birth: ~6.1 seconds, immediately unlocking the next chamber slot.
+- First meadow delivery and root-seed: ~7 seconds.
+- Meadow and rooms move together for roughly 87% of play.
+- No extra objective, activation, storage, or staffing systems appear in play.
+
+---
+
+# v20 "Bloom builds too" — archived
 
 ## Target feeling
 

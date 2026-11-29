@@ -1,7 +1,7 @@
-// Bloom & Burrow client, v18 "the working pantry".
+// Bloom & Burrow client, v21 "one-tap rhythm".
 // Two tiny vocabularies, one shared colony:
 //   Bloom: commit one forager per trail, root favourite patches.
-//   Burrow: balance storage, production rooms, and the colony-wide work shift.
+//   Burrow: place gardens and nurseries beside the rooms they help.
 
 'use strict';
 
@@ -115,7 +115,6 @@ async function join(role) {
     $('lobby').classList.add('hidden');
     $('topbar').classList.remove('hidden');
     $(myRole + 'Bar').classList.remove('hidden');
-    $('supplyBar').classList.remove('hidden');
     $('roleInfo').textContent = myRole === 'bloom' ? '✿ Bloom' : '⌂ Burrow';
 
     const partnerUrl = new URL(location.origin + location.pathname);
@@ -194,7 +193,7 @@ $('copyBtn').onclick = async () => {
   }
 };
 
-const SEED_TOOLS = [['plantBtn', 'root'], ['wayBtn', 'waystation'], ['hedgeBtn', 'hedge']];
+const SEED_TOOLS = [['plantBtn', 'root']];
 function setSeedTool(tool) {
   seedTool = seedTool === tool ? null : tool;
   for (const [id, name] of SEED_TOOLS) $(id).classList.toggle('on', seedTool === name);
@@ -210,18 +209,6 @@ for (const button of document.querySelectorAll('.room-tool')) {
     snd.tap();
   };
 }
-
-$('focusBtn').onclick = () => {
-  if (!curr) return;
-  const shifts = ['garden', 'nursery', 'pantry'];
-  cmd({ type: 'focus', focus: shifts[(shifts.indexOf(curr.focus) + 1) % shifts.length] });
-  snd.tend();
-};
-
-$('broodBtn').onclick = () => {
-  cmd({ type: 'brood' });
-  snd.tend();
-};
 
 $('wishChoices').onclick = event => {
   if (myRole !== 'burrow') return;
@@ -320,8 +307,6 @@ function onState() {
 
   if (myRole === 'bloom') updateBloomBar(s);
   else updateBurrowBar(s);
-  updateSupplyBar(s);
-  updateWishBar(s);
 
   if (lastAnts >= 0 && s.ants.length > lastAnts && !s.paused) {
     snd.birth();
@@ -385,25 +370,14 @@ $('speedChoices').addEventListener('click', event => {
 function updateBloomBar(s) {
   const need = s.need === 'nectar' ? ['🍯', 'nectar'] : ['🍃', 'leaves'];
   const unrooted = s.sources.filter(source => !source.pl).length;
-  const wish = s.wish && s.wish.active;
-  $('needInfo').innerHTML = wish && !wish.completed
-    ? `<small>${wish.title} needs next</small><b>${need[0]} ${need[1]}</b>`
-    : `<small>Burrow is hoping for</small><b>${need[0]} ${need[1]}</b>`;
-  const nextIcon = { Spring: '❀', Summer: '☀', Autumn: '❧', Winter: '❄' }[s.nextSeason] || '·';
-  // Bloom plans against the meadow's shape, so the count of rested patches
-  // waiting in reserve belongs next to the count of committed foragers.
-  const ready = s.sources.filter(src => !src.active && src.tier === 'brimming').length;
-  $('routeInfo').innerHTML = `<small>Next ${nextIcon} ${s.nextSeason} · ${ready} brimming</small>`
-    + `<b>${s.route.used} / ${s.route.cap}</b>`;
+  $('needInfo').innerHTML = `<small>The nest needs</small><b>${need[0]} ${need[1]}</b>`;
+  $('routeInfo').innerHTML = `<small>Foragers out</small><b>${s.route.used} / ${s.route.cap}</b>`;
   $('seedCount').textContent = unrooted === 0
     ? 'all 8 rooted'
     : (s.seeds.ledge > 0
       ? `${s.seeds.ledge} ready`
       : `growing ${s.seedProgress.now}/${s.seedProgress.next}`);
-  const worksLeft = (s.worksCap || 0) - (s.works || []).length;
   $('plantBtn').disabled = s.seeds.ledge <= 0 || unrooted === 0;
-  $('wayBtn').disabled = s.seeds.ledge <= 0 || worksLeft <= 0;
-  $('hedgeBtn').disabled = s.seeds.ledge <= 0 || worksLeft <= 0;
   for (const [id, name] of SEED_TOOLS) {
     if ($(id).disabled && seedTool === name) setSeedTool(null);
   }
@@ -486,21 +460,8 @@ function updateBurrowBar(s) {
   ].map(([icon, value, label]) =>
     `<span class="pantry-item ${value >= caps[label] ? 'full' : ''}"><b>${icon} ${value}/${caps[label]}</b><small>${label}</small></span>`).join('');
   $('roomInfo').innerHTML = `<small>Chambers</small><b>${s.room.used} / ${s.room.cap}</b>`;
-  const shift = s.focus === 'garden' ? ['🍄 Gardens', 'Focuses room production']
-    : (s.focus === 'nursery' ? ['♡ Nurseries', 'Focuses room production'] : ['↘ Pantry', 'Carries 4 goods, 45% faster']);
-  const workers = s.workers || { pantry: 1, garden: 4, nursery: 1 };
-  $('focusBtn').innerHTML = `<span>Work shift</span><b>${shift[0]}<small>↘${workers.pantry} 🍄${workers.garden} ♡${workers.nursery}</small></b>`;
-  $('focusBtn').title = `${shift[1]} · crews: ↘${workers.pantry} 🍄${workers.garden} ♡${workers.nursery}`;
-  $('focusBtn').classList.toggle('nursery-focus', s.focus === 'nursery');
-  $('focusBtn').classList.toggle('pantry-focus', s.focus === 'pantry');
-  const broodOpen = s.broodOpen !== false;
-  $('broodBtn').innerHTML = broodOpen
-    ? '<span>Nurseries</span><b>Open</b>'
-    : '<span>Nurseries</span><b>Reserve 🍄</b>';
-  $('broodBtn').classList.toggle('reserving', !broodOpen);
   for (const button of document.querySelectorAll('.room-tool')) {
-    const enough = button.dataset.tool === 'garden' ? s.store.leaves >= 2
-      : (button.dataset.tool === 'nursery' ? s.store.nectar >= 2 : s.store.nectar >= 2 && s.store.leaves >= 2);
+    const enough = button.dataset.tool === 'garden' ? s.store.leaves >= 2 : s.store.nectar >= 2;
     button.classList.toggle('short', !enough);
   }
 }
@@ -556,7 +517,7 @@ function updatePrompt() {
         ? `${tired.length} trails are running thin · ${ready.length} rested patches are brimming`
         : 'A trail is running thin · move that forager to a brimming patch';
     } else if (curr.route.used >= curr.route.cap) {
-      message = 'All foragers are committed · tap to reroute one';
+      message = 'Tap any fresh patch · the tiredest forager will move there';
     }
   } else if (curr.room.used < curr.room.cap) {
     message = `Place a ${tool} · neighbours make rooms faster`;
@@ -570,56 +531,36 @@ let coachIndex = 0;
 let coachShownAt = 0;
 let coachVisible = false;
 let coachOff = false;
-try { coachOff = localStorage.getItem('bbPantryCoach') === '1'; } catch (_) {}
+try { coachOff = localStorage.getItem('bbSimpleCoach') === '1'; } catch (_) {}
 
 const coachSteps = {
   bloom: [
     {
-      when: s => s.wish && s.wish.offers.length > 0,
-      done: s => s.stats.wishChoices > 0,
-      text: '<b>Burrow chooses each seasonal priority.</b> Once chosen, route the requested goods to earn its production burst.',
-    },
-    {
       when: () => true,
       done: s => s.route.used > 0,
-      text: '<b>Tap a flower or leaf patch.</b> A brimming patch carries ×2 a trip, and a glowing 2× window doubles that again.',
+      text: '<b>Tap any flower or leaf patch.</b> One forager will keep walking that trail and carry its goods home.',
     },
     {
       when: s => s.sources.some(src => src.active && src.tier !== 'brimming'),
       done: s => s.sources.some(src => src.active && src.tier === 'thin'),
-      text: 'Patches only recover while <b>no forager is on them</b>. Work a patch while it is brimming, then let it breathe and lean on a rested one.',
+      text: 'When a ring fades, <b>tap a fresh patch</b>. If every forager is busy, the tiredest trail swaps over automatically.',
     },
     {
       when: s => s.seeds.ledge > 0,
       done: s => s.stats.planted > 0,
-      text: 'A root-seed is rare and lasting. Choose <b>Root a patch</b>, then strengthen one patch you love.',
-    },
-    {
-      when: () => true,
-      done: () => performance.now() - coachShownAt > 8500,
-      text: 'The supply strip shows every recipe, next-cycle demand, and pantry limits. Route what the nest will need next—not only what is low now.',
+      text: 'A root-seed is a simple permanent boost. Tap <b>Root</b>, then choose a favourite patch.',
     },
   ],
   burrow: [
     {
       when: () => true,
-      done: s => s.stats.wishChoices > 0,
-      text: '<b>Choose the seasonal priority.</b> Pick the reward your pantry and rooms can use best; Bloom will handle its routes.',
-    },
-    {
-      when: () => true,
-      done: s => s.stats.broodChanges > 0,
-      text: 'Nurseries consume <b>2🍯 + 🍄</b> every cycle. Try <b>Reserve 🍄</b> to pause new brood cycles and build a buffer.',
-    },
-    {
-      when: () => true,
-      done: s => s.stats.focusChanges > 0,
-      text: 'Tap <b>Work shift</b> to put four of six crews on gardens, nurseries, or fast pantry hauling. One crew stays on each other job.',
-    },
-    {
-      when: () => true,
       done: s => s.room.used > 2,
-      text: '<b>Placement is your long game.</b> Production rooms grow the colony; a ▣ Larder spends one chamber slot to add +6🍯, +6🍃, and +3🍄 storage.',
+      text: '<b>Choose Garden or Nursery, then tap a glowing space.</b> Ants dig it out right away.',
+    },
+    {
+      when: () => true,
+      done: () => performance.now() - coachShownAt > 7500,
+      text: '<b>Gardens turn 🍃 into 🍄. Nurseries turn 🍯 + 🍄 into new ants.</b> Put them beside each other for a small speed boost.',
     },
   ],
 };
@@ -627,7 +568,7 @@ const coachSteps = {
 function endCoach() {
   coachOff = true;
   $('coach').classList.add('hidden');
-  try { localStorage.setItem('bbPantryCoach', '1'); } catch (_) {}
+  try { localStorage.setItem('bbSimpleCoach', '1'); } catch (_) {}
 }
 
 $('coachSkip').onclick = endCoach;
@@ -790,9 +731,12 @@ function handleBloomTap(event) {
     return;
   }
   if (!source) return;
+  const swapping = !source.active && curr.route.used >= curr.route.cap;
   cmd({ type: 'route', id: source.id });
   puff(screen.x, screen.y, source.active ? '#978b76' : '#e4c968', 9);
-  floatText(screen.x, screen.y - 20, source.active ? 'forager home' : 'forager committed');
+  floatText(screen.x, screen.y - 20, source.active
+    ? 'forager home'
+    : (swapping ? 'forager rerouted' : 'forager committed'));
   snd.trail();
 }
 
@@ -1067,12 +1011,9 @@ function pathCurve(curve) {
 function drawScentTrail(source, edge, seasonName, now) {
   const curve = trailCurve(source);
   const activity = Math.min(1, edge.traffic || 0);
-  // A forager that has kept this patch has worn the path in: the longer it
-  // stays, the deeper and surer the trail looks.
-  const known = (source.fam || 0) / 4;
   ctx.lineCap = 'round';
   ctx.strokeStyle = seasonName === 'Winter' ? 'rgba(103,89,116,.34)' : `rgba(102,72,118,${.5 + activity * .25})`;
-  ctx.lineWidth = 5 + activity * 2 + known * 3;
+  ctx.lineWidth = 5 + activity * 2;
   pathCurve(curve);
   ctx.stroke();
 
@@ -1262,7 +1203,9 @@ function drawSource(source, wanted, now) {
       ? (source.pl ? 'already rooted' : 'tap to root')
       : (source.active
         ? (source.tier === 'brimming' ? 'bring forager home' : 'let this patch breathe')
-        : `commit one forager · ${TIER_WORD[source.tier] || ''}`);
+        : (curr && curr.route.used >= curr.route.cap
+          ? `move tiredest forager here · ${TIER_WORD[source.tier] || ''}`
+          : `commit one forager · ${TIER_WORD[source.tier] || ''}`));
     drawSourceBadge(q.x, q.y - 31, label, true);
   }
 }

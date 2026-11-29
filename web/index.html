@@ -28,12 +28,12 @@
       </div>
 
       <div class="colony-readout">
-        <span id="antInfo">🐜 8</span>
+        <span id="antInfo">🐜 9</span>
         <div class="growth-track"><div id="growthFill"></div></div>
       </div>
 
       <span id="flowInfo" class="soft-pill">The colony is waking…</span>
-      <span id="scoreInfo" class="score-pill">✦ 80</span>
+      <span id="scoreInfo" class="score-pill">✦ 90</span>
 
       <div class="top-actions">
         <span id="roleInfo"></span>
@@ -52,11 +52,9 @@
       <div id="routeInfo" class="meter-card"><small>Scent trails</small><b>0 / 3</b></div>
       <div class="seed-tools" role="group" aria-label="Spend a root-seed">
         <button id="plantBtn" class="seed-tool" data-tool="root"><span>🌰</span><b>Root</b><small>one patch</small></button>
-        <button id="wayBtn" class="seed-tool" data-tool="waystation"><span>⌂</span><b>Waystation</b><small>short drop-off</small></button>
-        <button id="hedgeBtn" class="seed-tool" data-tool="hedge"><span>❦</span><b>Hedgerow</b><small>faster rest</small></button>
-        <span id="seedCount" class="seed-count">1 ready</span>
+        <span id="seedCount" class="seed-count">growing 5/6</span>
       </div>
-      <p class="role-hint"><b>Five foragers, eight patches.</b> Skim them brimming, then let them breathe.</p>
+      <p class="role-hint"><b>Tap the patch you want next.</b> A full crew automatically leaves its tiredest patch.</p>
     </section>
 
     <section id="burrowBar" class="rolebar burrow-bar hidden" aria-label="Burrow controls">
@@ -65,15 +63,12 @@
         <span><b>Burrow</b><small>grow the nest</small></span>
       </div>
       <div id="pantryInfo" class="pantry" aria-label="Shared pantry"></div>
-      <button id="focusBtn" class="focus-action"><span>Work shift</span><b>🍄 Gardens</b></button>
-      <button id="broodBtn" class="brood-action"><span>Nurseries</span><b>Open</b></button>
-      <div id="roomInfo" class="meter-card"><small>Chambers</small><b>2 / 3</b></div>
+      <div id="roomInfo" class="meter-card"><small>Chambers</small><b>2 / 4</b></div>
       <div class="room-tools" role="group" aria-label="Room type">
         <button class="room-tool active" data-tool="garden"><span>🍄</span><span>Garden<small>build 2🍃</small></span></button>
         <button class="room-tool" data-tool="nursery"><span>♡</span><span>Nursery<small>build 2🍯</small></span></button>
-        <button class="room-tool" data-tool="larder"><span>▣</span><span>Larder<small>build 2🍯 + 2🍃</small></span></button>
       </div>
-      <p class="role-hint"><b>Cluster gardens.</b> Nurseries thrive beside gardens and the hearth. Shift the hum as needs change.</p>
+      <p class="role-hint"><b>🍃 → 🍄 → 🐜</b> Place gardens beside nurseries to help them work faster.</p>
     </section>
 
     <section id="supplyBar" class="supplybar hidden" aria-label="Colony recipes and supply forecast">
@@ -111,7 +106,7 @@
           <div>
             <span class="card-kicker">Above the soil</span>
             <h2>Play Bloom</h2>
-            <p>Route around seasons, rain, and colony wishes. Root the best patches for the long game.</p>
+            <p>Tap rich patches to send out foragers. Move them when a patch gets tired.</p>
           </div>
           <button id="joinBloom">Tend the meadow <span>→</span></button>
           <p class="taken hidden" id="bloomTaken">Already tended</p>
@@ -122,7 +117,7 @@
           <div>
             <span class="card-kicker">Below the soil</span>
             <h2>Play Burrow</h2>
-            <p>Choose seasonal wishes, shape productive room clusters, and steer the nest’s shared hum.</p>
+            <p>Place gardens and nurseries. Bloom’s deliveries become mushrooms, then new ants.</p>
           </div>
           <button id="joinBurrow">Grow the burrow <span>→</span></button>
           <p class="taken hidden" id="burrowTaken">Already tended</p>

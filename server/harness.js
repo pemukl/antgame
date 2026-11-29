@@ -1,4 +1,4 @@
-// Headless balance harness for v19 "the meadow breathes".
+// Headless balance harness for v21 "one-tap rhythm".
 // Usage: node harness.js [years] [runs] [mode]
 // mode: both (default) | lazybloom | lazyburrow
 
@@ -66,7 +66,6 @@ function run(verbose) {
     planted: g.stats.flowersPlanted,
     delivered: g.stats.delivered,
     focusChanges: g.stats.focusChanges,
-    wishes: g.stats.wishesCompleted,
     rooms: roomCount(g),
     trails: g.edges.length,
     roomUptime: activeRoomSeconds / simT,
@@ -82,10 +81,10 @@ function run(verbose) {
     console.log(`growth: [${result.curve.join(', ')}]`);
     console.log(
       `hum: room uptime ${(result.roomUptime * 100).toFixed(0)}% · visible flow ${(result.flowUptime * 100).toFixed(0)}% · ` +
-      `${result.delivered} deliveries · ${result.harvests} harvests · ${result.births} births · ${result.wishes} wishes`);
+      `${result.delivered} deliveries · ${result.harvests} harvests · ${result.births} births`);
     console.log(
       `actions/min: Bloom ${result.cmdsPerMin.bloom.toFixed(1)} · Burrow ${result.cmdsPerMin.burrow.toFixed(1)} ` +
-      `(routing, layout, storage, and shifts are the decisions)`);
+      `(routing, rooting, and room placement are the decisions)`);
   }
   return result;
 }

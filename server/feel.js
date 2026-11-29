@@ -1,4 +1,4 @@
-// Feel metrics for v19 "the meadow breathes".
+// Feel metrics for v21 "one-tap rhythm".
 // Measures whether the shared loop stays visible and whether both players keep
 // making a small number of meaningful actions rather than fighting upkeep.
 // Usage: node feel.js [years] [runs]
@@ -53,7 +53,6 @@ function run() {
     burrowActions: g.stats.cmds.burrow / (t / 60),
     giftsUp: g.stats.flowersPlanted,
     giftsDown: g.stats.delivered,
-    wishes: g.stats.wishesCompleted,
   };
 }
 
@@ -73,4 +72,3 @@ console.log('');
 console.log(`Bloom actions/min   ${avg(r => r.bloomActions).toFixed(1)}`);
 console.log(`Burrow actions/min  ${avg(r => r.burrowActions).toFixed(1)}`);
 console.log(`handoffs down/up    ${avg(r => r.giftsDown).toFixed(0)} goods / ${avg(r => r.giftsUp).toFixed(1)} rooted gifts`);
-console.log(`wishes completed    ${avg(r => r.wishes).toFixed(1)}`);

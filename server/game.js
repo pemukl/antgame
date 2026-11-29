@@ -1,4 +1,4 @@
-// Bloom & Burrow — authoritative simulation, v19 "the meadow breathes".
+// Bloom & Burrow — authoritative simulation, v21 "one-tap rhythm".
 //
 // The whole game is one friendly loop shared by two people:
 //
@@ -29,7 +29,7 @@ const LEDGE_CAP = 2;
 const ANT_SPEED_OUT = 125;
 const ANT_SPEED_IN = 3.0;
 const HARVEST_TIME = 0.9;
-const BUILD_TIME = 2.8;
+const BUILD_TIME = 1.8;
 const HAUL_LOAD = 2;
 
 const GARDEN_TIME = 43;
@@ -68,12 +68,6 @@ const WAY_CAP = 12;            // goods a waystation holds before it backs up
 const RUNNER_LOAD = 10;        // one batched shuttle trip beats ten long walks
 const RUNNER_SPEED = 128;
 const HEDGE_REST = 0.6;        // patches inside a hedgerow recover this much faster
-
-// A forager that keeps the same patch learns the way: the walk gets quicker
-// every trip, and moving it starts that over. Rotation now has something to
-// trade against, and distant patches reward commitment most.
-const FAMILIAR_STEP = 0.1;
-const FAMILIAR_MAX = 4;
 
 const SEASONS = [
   { name: 'Spring', len: 52, events: [{ t: 14, dur: 6, kind: 'rain' }] },
@@ -140,8 +134,8 @@ function createGame() {
     store: { nectar: 7, leaves: 7, fungus: 1 },
     dock: { nectar: 0, leaves: 0 },
     seedStore: 0,
-    ledge: 1,
-    seedAcc: 0,
+    ledge: 0,
+    seedAcc: 5,
     surplusAcc: 0,
     focus: 'garden',
     broodOpen: true,
@@ -167,7 +161,7 @@ function createGame() {
       dangerT: 0,               // compatibility: cozy colonies are never in danger
       antsByYear: [],
     },
-    yearStats: { antsStart: 8, harvests: 0, planted: 0, rooms: 0 },
+    yearStats: { antsStart: 9, harvests: 0, planted: 0, rooms: 0 },
   };
 
   // A small, readable starter nest. Every chamber is already useful, so
@@ -179,17 +173,18 @@ function createGame() {
   for (const [c, r] of predug) g.grid[r][c].dug = true;
   g.grid[3][3].kind = 'garden';
   g.grid[3][5].kind = 'nursery';
-  // Drop players into a colony already mid-breath: the first mushroom and
-  // first hatch arrive quickly enough to reveal the loop before any waiting.
+  // Drop players into a colony one beat before the payoff: a delivery, a
+  // mushroom, the first finished room, and the tenth ant all arrive within
+  // the opening seconds. The demo teaches by moving, not by explaining.
   g.grid[3][3].active = true;
-  g.grid[3][3].progress = 20;
+  g.grid[3][3].progress = 34;
   g.grid[3][5].active = true;
-  g.grid[3][5].progress = 68;
+  g.grid[3][5].progress = 86;
   g.store.leaves--;
   g.store.nectar -= 2;
   g.store.fungus--;
 
-  for (let i = 0; i < 8; i++) g.ants.push(newAnt(i < 3 ? 'out' : 'in'));
+  for (let i = 0; i < 9; i++) g.ants.push(newAnt(i < 3 ? 'out' : 'in'));
 
   // Starter geography is intentionally composed, not random: both resources
   // are obvious and in reach, and farther patches invite later rerouting.
@@ -211,8 +206,6 @@ function createGame() {
   ];
   for (const [type, x, y, max, trait] of starters) addPatch(g, type, x, y, max, false, trait);
 
-  beginWishChoice(g);
-
   return g;
 }
 
@@ -222,7 +215,7 @@ function newAnt(side) {
       side, state: 'idleOut',
       x: DOCK_POINT.x - 35 - Math.random() * 35,
       y: DOCK_POINT.y + (Math.random() - 0.5) * 55,
-      path: [], carry: null, load: 0, routeId: null, timer: 0, fam: 0, dropId: null,
+      path: [], carry: null, load: 0, routeId: null, timer: 0, dropId: null,
       wx: 0, wy: 0, wt: 0, build: null,
     };
   }
@@ -230,7 +223,7 @@ function newAnt(side) {
     side, state: 'idleIn',
     x: 3.4 + Math.random() * 1.2,
     y: 1.8 + Math.random() * 1.2,
-    path: [], carry: null, load: 0, routeId: null, timer: 0, fam: 0, dropId: null,
+    path: [], carry: null, load: 0, routeId: null, timer: 0, dropId: null,
     wx: 0, wy: 0, wt: 0, build: null,
   };
 }
@@ -246,14 +239,17 @@ function milestoneThreshold(n) {
 // That permanent scarcity is Bloom's long-game decision space: even a fully
 // rooted meadow must be rerouted around wishes, seasons, rain, and regrowth.
 function routeCap(g) { return Math.min(5, 3 + Math.ceil(g.milestone / 2)); }
-function roomCap(g) { return Math.min(18, 3 + g.milestone); }
+// Burrow gets two immediate placements, then the tenth ant unlocks a third.
+// A demo should let both roles make several core decisions before asking them
+// to wait for the simulation.
+function roomCap(g) { return Math.min(14, 4 + g.milestone); }
 
 function pantryCaps(g) {
   const larders = countKind(g, 'larder');
   return {
-    nectar: Math.min(48, 12 + Math.min(8, g.milestone) + larders * 6),
-    leaves: Math.min(48, 12 + Math.min(8, g.milestone) + larders * 6),
-    fungus: Math.min(24, 5 + Math.ceil(Math.min(6, g.milestone) / 2) + larders * 3),
+    nectar: Math.min(48, 24 + Math.min(8, g.milestone) + larders * 6),
+    leaves: Math.min(48, 24 + Math.min(8, g.milestone) + larders * 6),
+    fungus: Math.min(24, 8 + Math.ceil(Math.min(6, g.milestone) / 2) + larders * 3),
   };
 }
 
@@ -655,10 +651,7 @@ function outsideSpeed(g) {
   return ANT_SPEED_OUT * seasonal * (g.raining ? 0.86 : 1);
 }
 
-// A forager that has kept the same patch knows the way by heart.
-function antSpeed(g, a) {
-  return outsideSpeed(g) * (1 + Math.min(FAMILIAR_MAX, a.fam || 0) * FAMILIAR_STEP);
-}
+function antSpeed(g) { return outsideSpeed(g); }
 
 function updateOutsideAnt(g, a, dt) {
   switch (a.state) {
@@ -667,8 +660,6 @@ function updateOutsideAnt(g, a, dt) {
       // Stay with my own trail; only look for a new one if Bloom closed it.
       let src = a.routeId && activeEdge(g, a.routeId) ? sourceById(g, a.routeId) : null;
       if (!src) {
-        // Moving a forager costs it everything it had learned about the walk.
-        if (a.fam) a.fam = 0;
         a.routeId = null;
         src = claimTrail(g, a);
         if (src) a.routeId = src.id;
@@ -735,7 +726,6 @@ function updateOutsideAnt(g, a, dt) {
         deliverCarry(g, a);
       }
       if (!a.carry) {
-        a.fam = Math.min(FAMILIAR_MAX, (a.fam || 0) + 1);
         const e = activeEdge(g, a.routeId);
         if (e) e.traffic = Math.min(1.4, (e.traffic || 0) + 0.3);
       }
@@ -748,7 +738,6 @@ function updateOutsideAnt(g, a, dt) {
       if (moveToward(a, DOCK_POINT.x, DOCK_POINT.y, antSpeed(g, a) * 1.08, dt, 4)) {
         if (a.carry && dockFree(g, a.carry) > 0) deliverCarry(g, a);
         a.routeId = null;
-        a.fam = 0;
         a.dropId = null;
         a.side = 'in';
         a.x = ENTRANCE.c + 0.5;
@@ -829,13 +818,13 @@ function wellStocked(g, kind) {
 
 function roomPace(g, cell, c, r) {
   if (cell.kind === 'larder') return 0;
-  const focus = g.focus === cell.kind ? 1.4 : (g.focus === 'pantry' ? 0.82 : 0.72);
   const fed = 1 + WELL_FED * wellStocked(g, cell.kind);
-  return insidePace(g) * focus * fed * (1 + roomBonus(g, cell, c, r));
+  const naturalRhythm = cell.kind === 'garden' ? 1.05 : 1;
+  return insidePace(g) * naturalRhythm * fed * (1 + roomBonus(g, cell, c, r));
 }
 
-function haulLoad(g) { return g.focus === 'pantry' ? 4 : HAUL_LOAD; }
-function haulSpeed(g) { return ANT_SPEED_IN * (g.focus === 'pantry' ? 1.45 : 1); }
+function haulLoad() { return HAUL_LOAD; }
+function haulSpeed() { return ANT_SPEED_IN; }
 
 function incomingToPantry(g, type) {
   let total = 0;
@@ -1176,7 +1165,10 @@ function applySeasonStart(g) {
     g.year++;
     g.yearStats = { antsStart: g.ants.length, harvests: 0, planted: 0, rooms: 0 };
   }
-  beginWishChoice(g);
+  // The short demo has one clear goal—grow ants—so no separate seasonal
+  // objective interrupts the shared meadow → rooms → ant loop.
+  g.wish.offers = [];
+  g.wish.active = null;
 }
 
 function checkMilestone(g) {
@@ -1252,8 +1244,14 @@ function command(g, role, cmd) {
         return;
       }
       if (g.edges.length >= routeCap(g)) {
-        toast(g, `All ${routeCap(g)} trails are humming — close one before opening another.`, true, 'bloom');
-        return;
+        // Routing is the meadow's core verb, so rotation should take one tap:
+        // choosing a fresh patch automatically rests the most depleted active
+        // one. Bloom can still recall a specific trail by tapping it directly.
+        const tired = g.edges
+          .map(edge => ({ edge, source: sourceById(g, edge.b) }))
+          .filter(item => item.source)
+          .sort((a, b) => patchFill(a.source) - patchFill(b.source))[0];
+        if (tired) g.edges.splice(g.edges.indexOf(tired.edge), 1);
       }
       g.edges.push({ id: EDGE_SEQ++, a: 0, b: id, traffic: 0 });
       rebuildParent(g);
@@ -1439,11 +1437,7 @@ function publicState(g) {
     })),
     seedProgress: { now: g.seedAcc, next: seedThreshold(g) },
     focus: g.focus,
-    workers: g.focus === 'garden'
-      ? { pantry: 1, garden: 4, nursery: 1 }
-      : (g.focus === 'nursery'
-        ? { pantry: 1, garden: 1, nursery: 4 }
-        : { pantry: 4, garden: 1, nursery: 1 }),
+    workers: { pantry: 2, garden: 2, nursery: 2 },
     larders: countKind(g, 'larder'),
     broodOpen: g.broodOpen,
     wish: {
@@ -1491,7 +1485,6 @@ function publicState(g) {
       yield: harvestYield(g, s),
       hedge: hedged(g, s) ? 1 : 0,
       near: stationFor(g, s) || g.works.some(w => w.kind === 'waystation' && workCovers(w, s)) ? 1 : 0,
-      fam: Math.max(0, ...g.ants.filter(a => a.side === 'out' && a.routeId === s.id).map(a => a.fam || 0)),
     })),
     edges: g.edges.map(e => ({
       id: e.id,
@@ -1554,7 +1547,7 @@ function roomState(g, cell, c, r) {
     cycles: cell.cycles,
     pace: Math.round(roomPace(g, cell, c, r) * 100) / 100,
     bonus: Math.round(roomBonus(g, cell, c, r) * 100),
-    focused: g.focus === cell.kind ? 1 : 0,
+    focused: 0,
     glow: cell.glowT > 0 ? 1 : 0,
     waiting,
   };
