@@ -1,160 +1,366 @@
-# Bloom & Burrow — “Bloom builds too”
+# Bloom & Burrow — “many hands”
+
+A design for the next shape of the game. `README.md` describes what runs today
+(v21); this document describes where it is going and why. Numbers here are
+starting values to be tuned against the tests in the last section, not
+measurements.
 
 ## Promise
 
-Two people should understand their role in one sentence, help each other with
-one choice, and spend most of their time watching a shared colony become
-busier and more beautiful.
+Two people on a sofa, a device each, one colony between them. Each runs half
+of a small economy, and each half feeds the other. For about forty minutes
+they nudge it, watch it hum, talk about what it needs next, and end the
+evening with a postcard of something they grew together — and a colony that
+will still be there next week.
 
-The game is cooperative by construction. Neither player can damage the other
-half, resources never rot, and inactivity pauses progress rather than causing
-loss. The pair share one clock: either player may pause it or set its pace
-between half and triple speed, because a cozy game should move at whatever
-speed the people playing it find comfortable. Interest comes from shaping a living production rhythm, not averting
-disaster or repeatedly clicking finished work.
+The measure of success is not how much the players do. It is how often one of
+them says something to the other.
 
-## The two roles
+## What the current build taught us
 
-### Bloom — work the rotation
+Twenty-one versions have swung between adding systems and pruning them. The
+measurements from v21 say the problem was never the number of systems:
 
-- Tap a patch to commit or recall one dedicated forager. That forager stays
-  with its trail: what reaches the pantry is exactly the mix Bloom routed.
-- Eight permanent patches compete for at most five foragers. The cap never
-  reaches eight, so three patches are always resting.
-- Burrow’s current ingredient request is always visible.
-- The route meter names the next season and counts the brimming patches held
-  in reserve, so Bloom can position for a window before it opens.
-- Spend a rare root-seed on one of three things: root a single patch, or build
-  a **waystation** or **hedgerow** among them.
-- Read patch affinities: Spring, Summer, Autumn, and rain double a patch’s
-  yield while draining it twice as fast.
+- **Supply does not matter.** The pantry is pinned at its cap from the second
+  minute of a six-year run to the last. The nest can never use what the meadow
+  sends, so nothing Bloom does changes the outcome.
+- **The busy role is the irrelevant one.** Bloom taps 4.8 times a minute
+  rotating patches whose yield the nest cannot use. Burrow, whose rooms actually
+  set the pace, acts 0.7 times a minute and has nothing left to do once the
+  fourteenth room is placed in year five.
+- **Ants are a score, not an engine.** The colony reaches 166 ants; the last
+  unlock arrives at 88, and none of them has a job a player gave it.
+- **The economy is a line.** Meadow → nest → ants, and it stops there. Almost
+  nothing travels back, so the players are a supplier and a customer rather
+  than two halves of a loop.
+- **There is no evening.** Years repeat with no arc, no ending, and no moment
+  where the two players have to agree on anything.
 
-**The meadow breathes.** A patch only recovers while no forager is committed to
-it — a worked patch merely trickles, while a rested one refills in about half a
-minute. How full a patch is decides what a trip is worth: brimming carries two
-goods, steady one, and a thin patch makes the forager work slowly for a single
-good. A 2× affinity window doubles that again, so a brimming favoured patch
-pays four a trip and burns out in three.
+So the rework changes the shape of the economy rather than the count of its
+parts: a loop instead of a line, standing decisions instead of upkeep taps,
+ants that are spent instead of counted, and a sitting with a beginning and an
+end.
 
-That is Bloom’s job: skim patches while they are brimming, move foragers on
-before they run thin, and keep enough rested patches in reserve to answer a
-colony wish or ride a rain window. Running a patch bare is never punished — the
-forager simply waits by the dock, which is the game asking for one small
-decision. A rooted patch holds more and recovers faster, so root-seeds buy
-rotation slack rather than a one-off bonus, and the meadow stays worth reading
-long after all eight are rooted.
+## Five rules
 
-**Bloom builds too.** Up to three meadow works stand between the fixed patches,
-each with a visible ring naming exactly which patches it touches. A waystation
-takes deliveries from the patches in its ring and sends one shuttle down the
-long walk with ten goods at a time, which reclaims the far corners of the map.
-A hedgerow shelters its ring so those patches rest back roughly 40% faster.
-Works cost the same seeds as rooting, so every seed is a real fork: strengthen
-one patch, or change a whole neighbourhood. Overlapping rings are the point,
-and no two colonies end up with the same meadow.
+1. **A loop, not a line.** Everything one half makes is something the other
+   half needs. Goods go down, compost and hands come back up.
+2. **Decisions stand.** A tap changes how the colony runs until someone
+   changes it again. Nothing needs re-tapping to keep working. Put the device
+   down to pour a glass and the colony is exactly as healthy when you return.
+3. **Every ant is a hand.** Population is not a counter; it is the thing both
+   players place. Growth means more hands, and more hands means a bigger
+   engine.
+4. **The pinch crosses the dock.** At any moment exactly one thing is holding
+   the colony back, the game says what it is and whose side it is on, and
+   fixing it should move it to the other player. That seesaw is the hum.
+5. **Nothing is ever lost.** No death, no decay, no upkeep, no timers that
+   expire. A shortage makes a room wait and shows what it is waiting for.
 
-**Foragers learn their way.** A forager that keeps the same patch walks it
-quicker every trip, up to 40% faster, and moving it starts that over. Rotation
-finally has something to trade against — and because the gain is in walking
-time, distant patches reward commitment most while near ones reward rotation.
+## The economy at a glance
 
-Bloom’s pleasure is a stable living map: trails pulse, ants carry visible
-goods, fullness rings shift from gold to pale and back, and a few favourite
-places grow lush. A glowing 2× patch may conflict with the current colony wish,
-so routing is not reducible to choosing whichever ingredient is lowest.
+```
+            MEADOW (Bloom)                         NEST (Burrow)
 
-### Burrow — shape the engine
+   flowers ──🍯 nectar──┐                 ┌──▶ Nursery ──▶ 🐜 a new hand ──┐
+   leaf piles ─🍃 leaves─┼──▶  DOCK  ──▶ ─┼──▶ Garden ──▶ 🍄 mushroom      │
+   pines ───🟠 resin────┘       ▲         └──▶ Honey pot ─▶ 🍯✦ honey      │
+                                │                  │                       │
+        richer patches ◀── 🟤 compost ◀────────────┘ (from every garden)   │
+        new patches                                                        │
+                                                                           │
+   foragers ◀───────────── THE DOORSTEP ◀──────────────────────────────────┘
+   tenders  ◀───────────── (free hands both players can call)
 
-- Shift six worker crews between Gardens, Nurseries, and Pantry hauling.
-- Place Gardens, Nurseries, or storage-expanding Larders beside the nest.
-- Read the pantry, room progress, waiting ingredients, focus glow, and spatial
-  bonus directly from the world.
-- At the start of each active season, choose one of two colony wishes based on
-  the pantry, room mix, current focus, and the reward that would help most.
-- Read a forward-looking supply strip: exact recipes, total ingredients needed
-  by the next room cycles, and current pantry stock against finite capacity.
-- Toggle nurseries between Open and Reserve. Reserve finishes current cycles,
-  then stops spending nectar and fungus until Burrow is ready.
+   surplus of everything ──▶ the shared PROJECT ──▶ a landmark and a perk
+```
 
-Four crews take the selected shift while one crew remains on each other job.
-Garden and Nursery shifts run the selected rooms quickly; Pantry shifts carry
-four goods instead of two and move haulers 45% faster while both production
-types keep a softer background pace.
+Three raw goods come down, one crafted good goes back up, and new ants arrive
+at a doorstep both players can see. The first evening starts with only
+nectar, leaves, mushrooms, and compost; resin and honey arrive a third of the
+way in.
 
-Focused rooms run quickly; unfocused rooms keep a soft background pace.
-Gardens gain 10% per adjacent garden, up to 30%. Nurseries gain 18% per
-adjacent garden plus 15% beside the hearth, up to 50%. This turns the burrow
-into a small layout puzzle without making any individual room a chore.
+## One grammar, two boards
 
-**A well-stocked larder makes the nest hum.** Every room works up to 50% faster
-when the raw good it eats is plentiful, so a generous meadow speeds the colony
-instead of merely topping off a cap. Goods that arrive with the pantry already
-full are not wasted either — they become root-seed progress, the one sink that
-never fills, so Bloom's surplus always buys a better meadow.
+Both players have the same two verbs. Only the board differs.
 
-Gardens consume one leaf and produce fungus. Their shared harvest progress
-eventually produces a root-seed that an indoor worker visibly carries upward.
-Nurseries consume nectar and fungus and hatch an ant.
+- **Send** — tap a place to call a hand from the doorstep to work there. Tap
+  its badge to send it back to the doorstep.
+- **Grow** — spend what your partner's half made to build or improve a place.
 
-Nectar and leaves queue in separate lanes on the dock. A good backing up is
-honest feedback on Bloom's routing, and it can never stall the other good.
+If the doorstep is empty, Send moves the hand from that player's own
+least-productive place instead, so reshuffling is always one tap.
 
-Base pantry capacity starts at 12 nectar/leaves and 5 fungus. Milestones add a
-limited amount, while each Larder adds 6 raw-goods spaces and 3 fungus spaces.
-Because Larders consume scarce chamber capacity and cost both routed goods,
-Burrow must trade near-term production for future buffers. Full storage backs
-goods up through the dock instead of deleting them.
-Mature gardens wait at completion when fungus storage is full. These are soft
-bottlenecks with visible causes, giving players reasons to forecast demand,
-reserve brood production, change focus, and reroute Bloom before a shortage.
+### Bloom — the meadow, in one sentence
 
-Colony wishes scale with the colony, so answering one always means pointing a
-prepared meadow at a single good for a season rather than waiting for the
-pantry to drift past a small number. They stay optional shared opportunities,
-never obligations:
+*Decide where the foragers go, and turn the nest's compost into a richer
+meadow.*
 
-- **Brood Picnic:** route nectar; active nurseries jump ahead.
-- **Mushroom Mulch:** route leaves; gardens advance and root progress grows.
-- **Shared Table:** route both goods; every active chamber advances.
+- **Patches** give nectar, leaves, or resin. Each has a richness of one to
+  three leaves and holds one more forager than its richness.
+- **Each extra forager on a patch brings a little less.** The first gets a
+  full load every trip, the second about 60% more between them, the third
+  about 30% more again. Fullness is still drawn on the patch and it still
+  breathes, but it settles to a steady level by itself. Rotation is no longer
+  a job. Spreading out is simply better than piling up, until the good you
+  need lives on only one patch.
+- **Distance is real.** A far patch takes longer per trip, so near patches are
+  worth more per hand and far ones are worth improving.
+- **Grow with compost.** Enrich a patch by one leaf, or sow a new patch on one
+  of the meadow's open plots, choosing what grows there. Plots are fixed
+  places with a visible soil — sunny, damp, sheltered — that says which season
+  will favour whatever is sown.
+- **Works**, from the second tier: a **waystation** shortens every trip from
+  the patches in its ring; a **hedgerow** lets the patches in its ring regrow
+  faster and so carry one more forager without thinning. Both keep their
+  rings, previews, and overlap from v20.
 
-Burrow owns the strategic choice; Bloom owns how—or whether—to fulfill it.
-Wishes refresh in Spring, Summer, and Autumn, while Winter remains a quiet
-watch-the-nest season.
+Bloom's long game is the map: which plots to sow with what, which corner to
+make rich, where two rings overlap.
 
-## Shared growth
+### Burrow — the nest, in one sentence
 
-The meadow holds five flower patches and three leaf piles, because every ant
-costs 2 nectar and — through one mushroom — 1 leaf. An evenly split meadow
-starves for nectar as soon as Burrow stops over-building gardens.
+*Decide which rooms run, and turn the meadow's goods into more hands.*
 
-The colony begins with eight ants, one garden, one nursery, three available
-foragers, and space for one new room. Population milestones unlock additional
-foragers and chamber capacity. Population is the goal, workforce, and unlock
-system; there is no separate technology tree or abstract currency.
+- **Rooms need a tender.** A room with no hand in it rests. This replaces
+  work shifts, focus, and the nursery reserve switch with one visible fact: an
+  ant is standing in the room or it is not.
+- **Garden:** 1🍃 → 1🍄, and every harvest also leaves 1🟤 compost.
+- **Nursery:** 2🍯 + 1🍄 → one new hand, who walks to the doorstep.
+- **Honey pot** (second tier): 3🍯 → 1 honey, slowly. Honey pays for room
+  upgrades and projects.
+- **The dock crew** is a room too, with up to three places. Its hands carry
+  goods down and compost up. An understaffed dock is a pinch like any other.
+- **Grow with raw goods.** New rooms cost leaves and nectar; from the second
+  tier they also cost resin. A room can be deepened once, with honey and
+  resin, to hold a second tender and run two batches side by side.
+- **Layout still matters.** Gardens help neighbouring rooms, the hearth helps
+  nurseries, exactly as today. Adjacency rewards a plan without punishing the
+  lack of one.
 
-Each completed year produces a shared postcard with ants raised, rooms grown,
-gardens harvested, and patches rooted. A tiny chronicle persists the best
-colony between server sessions.
+Burrow's long game is the ratio: how many gardens per nursery, when to stop
+raising hands and start making honey, which room deserves the next tender.
 
-## Seasons
+### The doorstep
 
-Seasons change pace and presentation, never threaten the colony.
+Every new ant walks to the nest entrance and naps in the sun. Both players
+see the doorstep at all times, and either may call a hand from it. Nobody can
+take a hand off the other player's board, but either can send their own back.
 
-- **Spring:** nectar returns quickly; gentle rain occasionally softens trails.
-- **Summer:** foragers walk a little faster.
-- **Autumn:** leaf piles refill quickly.
-- **Winter:** every forager comes home, so the whole meadow rests at once
-  and Spring opens on eight full patches; the company makes rooms run faster.
+This is the central shared decision of the game and it recurs with every
+birth: *does this one go out or stay in?* Sometimes the pinch answers it.
+Often it does not, and the players have to talk.
+
+A napping ant costs nothing. It is an invitation, not a problem.
+
+## The pinch
+
+One soft line, identical on both screens, always present:
+
+> 🍃 Leaves are thin — the meadow's move.
+> 🍯 The pantry is brimming with nectar — the nest's move.
+> 📦 Goods are queueing at the dock — the nest's move.
+> 💤 Two hands are napping on the doorstep — anyone's move.
+
+It names the single stage that has waited longest over the last twenty
+seconds: a room starved of a good, a good with nowhere to go, a queue at the
+dock, or idle hands. It never shows two things, never uses alarm colours, and
+never counts down. When nothing is waiting it says the colony is humming, and
+means it.
+
+The pinch replaces the supply forecast, the need card, and most toasts. Next
+to it, every good shows two small numbers — arriving and used per minute — so
+a player who likes to read the engine can, and one who does not can simply
+follow the sentence.
+
+Tapping any good on the shared strip **asks** for it: the good glows on the
+partner's screen for a few seconds. It is the whole communication system, and
+it exists mostly as a prompt to say the thing out loud.
+
+## The project
+
+There is always one shared project standing at the dock, and it is the sink
+that never fills. Whenever a good is above half of its pantry space, the
+spare flows into the project by itself; rooms are always served first. A
+supply the nest cannot use is therefore never wasted, which is what makes the
+meadow matter at every stage of the game.
+
+When a project completes it leaves a permanent landmark and a colony-wide
+perk, and three more are offered. **Starting the next one takes both players
+tapping the same card.** A few from the deck:
+
+| Project | Mostly eats | Leaves behind |
+|---|---|---|
+| The Great Root | leaves, compost | A second lane at the dock |
+| The Rain Barrel | nectar, resin | Damp plots are favoured in every season |
+| The Sun Terrace | resin, mushrooms | Two more plots open in the meadow |
+| The Deep Gallery | resin, honey | Room for four more chambers |
+| The Long Table | mushrooms, honey | Napping hands quietly help the dock |
+| The Royal Cell | honey, a lot of it | A princess for the winter flight |
+
+A first evening should finish three or four. The Royal Cell can be built more
+than once and is what the year is ultimately for.
+
+## An evening is a year
+
+One sitting is one colony year: about thirty-five minutes on the clock at 1×,
+closer to forty-five with talking. Either player may still pause, or set the
+pace from half to triple speed.
+
+| Season | Length | The economy leans | The shared beat |
+|---|---|---|---|
+| Spring | 10 min | Flowers flush; sunny plots favoured | Bloom chooses a gift for the nest |
+| Summer | 10 min | Long days, quicker trips | Burrow chooses a gift for the meadow |
+| Autumn | 10 min | Leaf fall and resin; sheltered plots favoured | Bloom chooses a gift for the nest |
+| Winter | 4 min | The meadow sleeps | Both keep the nest; the flight; the postcard |
+
+**A season is a soft turn.** Each one changes which patches are worth a hand,
+so both players have a reason to look up and rearrange a few things, then sit
+back for several minutes while it runs.
+
+**Season gifts.** At each turn one player is shown two small boons *for the
+other player's half* and picks one — quicker tenders or a deeper pantry for
+the nest; faster regrowth or lighter feet for the meadow. You cannot choose
+well without asking your partner what they need. The card does not pause the
+game and picks itself kindly if ignored.
+
+**Winter is for sitting together.** The foragers come home and both screens
+show the nest. Bloom's hands keep the rooms company, which speeds them, and
+both players pour the stores into whatever the project still needs. Then
+every finished princess takes flight, and the year closes on a postcard:
+hands raised, patches sown, rooms dug, landmarks built, princesses flown, and
+a small map of the meadow and nest as the two of them left it.
+
+There is no failing a year. A colony with no princess “wintered well”. One,
+two, or three flights are the gentle version of a score.
+
+**The colony is kept.** The next sitting opens on the following Spring with
+everything in place, a few new plots and chambers within reach, and a
+slightly hungrier deck of projects. The postcards collect on a shelf in the
+lobby. The thing a couple comes back to is not a high score. It is theirs.
+
+## Growth
+
+The colony opens with eight hands: three foraging, three in the nest (garden,
+nursery, dock), and **two napping on the doorstep** — so each player's first
+tap is the central decision of the game. As in v21 the starter rooms begin
+one beat before their payoff, so the first mushroom and the first birth
+arrive within seconds.
+
+Population opens the game up in tiers:
+
+| Hands | Opens |
+|---|---|
+| 8 | Nectar, leaves, mushrooms, compost; four patches of nine plots; the first project |
+| 14 | Resin pines; honey pots; a third dock place |
+| 22 | Meadow works; deepening rooms |
+| 30 | The Royal Cell joins the project deck |
+
+A first year should end at roughly forty hands, few enough that each is still
+an ant you placed. Brood grows hungrier by one nectar per tier, which keeps
+growth gently accelerating rather than explosive and keeps nectar honest as
+the scarce lane.
+
+Starting rates, chosen so that one forager feeds between one and two rooms and
+no ratio is obvious in advance:
+
+| | Rate |
+|---|---|
+| One forager, plain near patch | about 3 goods a minute |
+| Garden | 1🍃 every 30 s |
+| Nursery | one hand every 90 s |
+| Honey pot | 1 honey every 60 s |
+| One dock hand | about 8 goods a minute, either direction |
+| Enrich a patch / sow a plot | 3 / 4 compost |
+
+## What each player sees
+
+- **Their own board**, full screen, drawn as today.
+- **The shared strip** along the top, identical for both: the season dial, the
+  doorstep, the pinch, each good with its two flow numbers, and the project.
+- **A window onto the other half**: a small live view of the partner's board
+  in a corner. It is read-only and it is there so that “look what I just
+  built” has something to point at.
+
+Sound carries the state too. Each working room and each loaded forager adds a
+quiet voice, so a colony that is running well is audibly fuller than one that
+is waiting. The hum should be literal.
 
 ## Deliberately absent
 
-There is no per-ant worker allocation, per-room tending, arbitrary patch
-placement, spring patch clutter, resource decay, queen health,
-starvation, temperature field, frost or damp bands, recalls,
-hand-feeding, movable queen, trail segment accounting, trail crowding, orphan
-branches, garden slot currency, or destructive weather. A patch worked to
-nothing is never lost — it simply rests.
+- **Upkeep taps.** No rotating patches by hand, no collecting finished work,
+  no re-opening anything.
+- **Sliders and shifts.** Hands are placed one visible ant at a time. This
+  brings back per-ant placement, which earlier versions cut, on purpose: what
+  was cut was an abstract ratio to manage, and what returns is an ant standing
+  in a room.
+- **Timed objectives.** Seasonal wishes are replaced by a project that waits
+  forever and gifts that cannot be missed.
+- **Storage buildings.** The pantry grows with the colony; the project absorbs
+  the rest.
+- **Extra meters.** No chorus, focus glow, familiarity, forecast strip, or
+  score formula. The pinch, the flows, and the postcard cover all of it.
+- **Anything that can go wrong.** No death, decay, starvation, frost, queen
+  health, or destructive weather, and no way to harm the other half.
 
-Every remaining mechanic serves one of three visible relationships: changing
-meadow opportunities, burrow production choices, or the exchange between the
-two players.
+## From v21 to here
+
+| Today | Becomes |
+|---|---|
+| Trails with one forager each, capped at five | Any free hand, on any patch with room |
+| Fullness tiers and manual rotation | The same fullness, settling by itself; diminishing returns per extra forager |
+| Root-seeds, slow and rare | Compost, steady, from every garden harvest |
+| Eight fixed patches | Four to start, the rest sown on fixed plots |
+| Waystation and hedgerow | Kept, as second-tier works bought with compost |
+| Automatic room crews, focus, reserve | One tender per room |
+| Surplus → seed progress | Surplus → the project |
+| Colony wishes | Projects and season gifts |
+| Larders, supply forecast, need card | Removed; the pinch and flow numbers |
+| Milestones for trails and room slots | Tiers that open goods and buildings |
+| 174-second years, endless | A 34-minute year that ends, in a colony that persists |
+
+Build it in an order that proves the riskiest claim first:
+
+1. **Hands and the pinch.** Doorstep, Send on both boards, standing foragers
+   with diminishing returns, tenders, the pinch line. No new goods. If the
+   pinch does not cross the dock, nothing after this matters.
+2. **The loop.** Compost up, enriching and sowing, the project as the
+   surplus sink.
+3. **The evening.** Long seasons, gifts, winter in the nest, the postcard,
+   the kept colony.
+4. **The second tier.** Resin, honey, deepened rooms, works, the Royal Cell
+   and the flight.
+
+## How we will know
+
+Each of these is checked by the bot harness or by watching two people play.
+A version that fails one is not done.
+
+- **Supply matters.** Giving either half 20% more capacity raises the year's
+  final hands by at least 5%. (Measured before v20, extra meadow supply was
+  worth exactly 0%; v21's pantry still sits at its cap.)
+- **The seesaw.** Neither side holds the pinch for more than 60% of a year,
+  and it changes sides at least once every two minutes on average.
+- **The glass of wine.** Three minutes with no input from either player
+  loses nothing and leaves both halves still running.
+- **Even hands.** Each player makes between one and three decisions a minute,
+  and the two are within a factor of two of each other. (v21: 4.8 and 0.7.)
+- **No upkeep.** Zero actions in a year are needed merely to keep something
+  running as it was.
+- **One sentence.** A new player can say what their role is after the first
+  minute, without the coach.
+- **The talk test.** At least one decision each season cannot be made well
+  without asking the other person.
+- **The ending.** A year at 1× finishes inside fifty minutes, on a postcard
+  both players want to look at.
+
+## Open questions
+
+- **Past forty hands.** In later years single-ant placement will stop
+  scaling. Deepened rooms holding small crews is the likely answer, but it
+  should be designed against a real second-year save, not guessed.
+- **One device.** A shared-screen mode for one tablet between two people would
+  suit the setting well and is not designed here.
+- **Solo with the bot.** The bot can place hands, but a partner who never
+  talks removes the point of the doorstep. Solo may want the bot to state its
+  wants through the Ask glow.
