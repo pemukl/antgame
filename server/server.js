@@ -1,6 +1,7 @@
 // Bloom & Burrow — game server. Zero dependencies.
-// Serves the web client, assigns the two roles, runs the authoritative
-// simulation, and streams state to both browsers via Server-Sent Events.
+// Serves the web client, seats the two players, runs the authoritative
+// simulation, streams state over Server-Sent Events, and keeps the colony on
+// disk so the next evening opens where the last one ended.
 
 'use strict';
 
@@ -8,81 +9,91 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { createGame, tick, command, publicState, score, colonyTier } = require('./game');
+const { createGame, tick, command, publicState, restoreGame, saveGame, score, colonyTier } = require('./game');
 const bot = require('./bot');
 
 const PORT = process.env.PORT || 8420;
 const WEB = path.join(__dirname, '..', 'web');
-const TICK = 0.05;           // 20 Hz simulation
-const BROADCAST_EVERY = 1;   // broadcast every tick
-// dev flags for visual testing: DEMO=1 runs bots on BOTH roles (alongside any
-// humans — watch or interfere), SPEED=N fast-forwards the simulation clock
+const TICK = 0.05;
 const DEMO = !!process.env.DEMO;
-// Pace is a shared, in-game setting rather than a launch flag: one colony, one
-// clock. SPEED only chooses where the dial starts.
 const SPEEDS = [0.5, 1, 1.5, 2, 3];
 let simSpeed = Math.max(0.1, +(process.env.SPEED || 1));
 let speedAcc = 0;
 
-let game = createGame();
+// ---- the kept colony ----
+const SAVE_PATH = process.env.SAVE || path.join(__dirname, 'colony.json');
+function loadColony() {
+  try { return restoreGame(JSON.parse(fs.readFileSync(SAVE_PATH, 'utf8'))); } catch (e) { return null; }
+}
+function saveColony() {
+  try {
+    fs.writeFileSync(SAVE_PATH + '.tmp', saveGame(game));
+    fs.renameSync(SAVE_PATH + '.tmp', SAVE_PATH);
+  } catch (e) { /* disk hiccup — next time */ }
+}
+let game = loadColony() || createGame();
 
-// ---- the chronicle: what this pair has grown together, across sessions ----
-// One tiny JSON file (only /home/node persists redeploys — this is under it).
-// It exists for exactly one feeling: opening the lobby tomorrow and seeing
-// "best colony so far" — a record you both hold, asking to be outgrown.
+// ---- the chronicle: postcards on a shelf, across colonies ----
 const CHRON_PATH = path.join(__dirname, 'chronicle.json');
-let chronicle = { colonies: 0, best: { score: 0, year: 0, ants: 0, tier: '' }, lastPlayed: null };
+let chronicle = { colonies: 0, best: { score: 0, year: 0, ants: 0, tier: '' }, postcards: [], lastPlayed: null };
 try { chronicle = { ...chronicle, ...JSON.parse(fs.readFileSync(CHRON_PATH, 'utf8')) }; } catch (e) { /* first dawn */ }
-function chronicleUpdate(final) {
-  const b = chronicle.best;
+if (!Array.isArray(chronicle.postcards)) chronicle.postcards = [];
+function saveChronicle() {
+  try { fs.writeFileSync(CHRON_PATH, JSON.stringify(chronicle)); } catch (e) { /* next time */ }
+}
+function chronicleUpdate() {
   const sc = score(game);
-  if (sc > b.score) {
+  if (sc > chronicle.best.score) {
     chronicle.best = { score: sc, year: game.year, ants: game.ants.length, tier: colonyTier(game.ants.length) };
   }
-  if (final) chronicle.colonies++;
   chronicle.lastPlayed = new Date().toISOString().slice(0, 10);
-  try { fs.writeFileSync(CHRON_PATH, JSON.stringify(chronicle)); } catch (e) { /* disk hiccup — next time */ }
+  saveChronicle();
 }
-let prevYear = 1, prevOver = false;
+let lastPostcard = game.postcard ? game.postcard.id : null;
+
 let manualPaused = false;
-// role -> { token, res (open SSE response or null), joinedAt, everConnected }
-//        | { bot: true }   — a bot partner playing that role
-// A human role is reserved from /join onward; if the browser never opens its
-// SSE stream the reservation lapses after 10s. After a disconnect the role
-// frees immediately so a page refresh can rejoin. A human joining a bot-held
-// role takes over from the bot.
+
+// ---- seats ----
+// role -> { token, res, seenAt, joinedAt } for a person, { bot: true } for the
+// partner bot, or null. A person holds a seat only while their page is alive:
+// the page pings every few seconds, so a stale connection held open by a proxy
+// can never lock a seat. A bot's seat can always be taken.
 const players = { bloom: null, burrow: null };
 const botStates = { bloom: null, burrow: null };
-const JOIN_GRACE_MS = 10000;
+const ALIVE_MS = 12000;
+const other = role => (role === 'bloom' ? 'burrow' : 'bloom');
 
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.png': 'image/png',
-  '.svg': 'image/svg+xml',
-  '.ico': 'image/x-icon',
-};
-
-function connected(role) { return !!(players[role] && players[role].res); }
 function roleStatus(role) {
   const p = players[role];
   if (!p) return 'free';
   if (p.bot) return 'bot';
-  if (p.res) return 'human';
-  if (!p.everConnected && (Date.now() - p.joinedAt) < JOIN_GRACE_MS) return 'human';
+  if (Date.now() - p.seenAt < ALIVE_MS) return 'human';
   return 'free';
 }
-function addBot(role) {
+function putBot(role) {
   players[role] = { bot: true };
-  botStates[role] = bot.newBotState();
+  botStates[role] = bot.newBotState({ partnerHuman: roleStatus(other(role)) === 'human', patience: 8 });
+}
+function refreshBots() {
+  for (const role of ['bloom', 'burrow']) {
+    if (players[role] && players[role].bot && botStates[role]) {
+      botStates[role].partnerHuman = roleStatus(other(role)) === 'human';
+      botStates[role].patience = botStates[role].partnerHuman ? 8 : 3;
+    }
+  }
 }
 function roleByToken(token) {
-  if (!token) return null;   // bots have no token — never match them
+  if (!token) return null;
   for (const role of ['bloom', 'burrow']) {
-    if (players[role] && !players[role].bot && players[role].token === token) return role;
+    const p = players[role];
+    if (p && !p.bot && p.token === token) return role;
   }
   return null;
+}
+function seatHuman(role, token) {
+  const old = players[role];
+  players[role] = { token, res: old && !old.bot && old.token === token ? old.res : null, seenAt: Date.now() };
+  botStates[role] = null;
 }
 
 function readBody(req) {
@@ -93,12 +104,19 @@ function readBody(req) {
   });
 }
 function sendJSON(res, code, obj) {
-  res.writeHead(code, {
-    'Content-Type': 'application/json',
-    'Access-Control-Allow-Origin': '*',
-  });
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
   res.end(JSON.stringify(obj));
 }
+function note(msg) {
+  game.toasts.push({ id: Date.now() + Math.random(), msg, bad: false, role: 'all' });
+  if (game.toasts.length > 12) game.toasts.shift();
+}
+const NAME = { bloom: 'Bloom', burrow: 'Burrow' };
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
+};
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -112,16 +130,31 @@ const server = http.createServer(async (req, res) => {
     return res.end();
   }
 
-  // ---- join: claim a role ----
+  // ---- join: take a seat ----
+  // A person may take any seat that is free or held by the bot. If they are
+  // leaving their own other seat to do it (or the other seat is empty), the
+  // bot moves across, so "let me try Burrow" never stops the colony.
   if (req.method === 'POST' && url.pathname === '/join') {
     let body = {};
     try { body = JSON.parse(await readBody(req) || '{}'); } catch (e) { /* fall through */ }
     const role = body.role;
     if (role !== 'bloom' && role !== 'burrow') return sendJSON(res, 400, { error: 'bad role' });
+    const mine = roleByToken(body.token);
+    if (mine === role) { players[role].seenAt = Date.now(); return sendJSON(res, 200, { token: body.token, role }); }
     if (roleStatus(role) === 'human') return sendJSON(res, 409, { error: 'role taken' });
-    if (roleStatus(role) === 'bot') botStates[role] = null;   // human takes over
-    const token = crypto.randomBytes(12).toString('hex');
-    players[role] = { token, res: null, joinedAt: Date.now(), everConnected: false };
+    const hadBot = roleStatus(role) === 'bot';
+    const token = mine ? body.token : crypto.randomBytes(12).toString('hex');
+    if (mine) {
+      // Switching seats: the bot (if it was here) takes the seat I leave.
+      players[mine] = null;
+      if (hadBot) putBot(mine);
+    }
+    seatHuman(role, token);
+    // Taking the bot's seat while the other seat is empty keeps a solo game
+    // going: the bot simply moves across.
+    if (!mine && hadBot && roleStatus(other(role)) === 'free') putBot(other(role));
+    refreshBots();
+    if (hadBot) note(`A person took over ${NAME[role]} from the bot.`);
     return sendJSON(res, 200, { token, role });
   }
 
@@ -131,76 +164,84 @@ const server = http.createServer(async (req, res) => {
     try { body = JSON.parse(await readBody(req) || '{}'); } catch (e) { /* fall through */ }
     const role = roleByToken(body.token);
     if (!role) return sendJSON(res, 403, { error: 'unknown token' });
-    if (body.type === 'restart') {
-      // Restart is available from the pause menu as a shared, recoverable
-      // decision. The client requires a deliberate second tap.
-      if (!game.gameOver) chronicleUpdate(true);
-      game = createGame();
-      prevYear = 1; prevOver = false;
-      manualPaused = false;
-      for (const r of ['bloom', 'burrow']) if (players[r] && players[r].bot) botStates[r] = bot.newBotState();
-    } else if (body.type === 'pause') {
-      manualPaused = !manualPaused;
-      game.toasts.push({
-        id: Date.now(),
-        msg: manualPaused ? `${role.toUpperCase()} paused the colony.` : `${role.toUpperCase()} resumed the colony.`,
-        bad: false,
-        role: 'all',
-      });
-      if (game.toasts.length > 12) game.toasts.shift();
-    } else if (body.type === 'speed') {
-      // Either player may set the pace; both live in the same colony.
-      const next = SPEEDS.includes(+body.speed) ? +body.speed : 1;
-      if (next !== simSpeed) {
-        simSpeed = next;
-        speedAcc = 0;
-        game.toasts.push({
-          id: Date.now(),
-          msg: next === 1
-            ? `${role.toUpperCase()} set the colony back to its natural pace.`
-            : `${role.toUpperCase()} set the pace to ${next}×.`,
-          bad: false,
-          role: 'all',
-        });
-        if (game.toasts.length > 12) game.toasts.shift();
+    players[role].seenAt = Date.now();
+    switch (body.type) {
+      case 'ping':
+        break;
+      case 'restart':
+        chronicle.colonies++;
+        chronicleUpdate();
+        game = createGame();
+        lastPostcard = null;
+        manualPaused = false;
+        for (const r of ['bloom', 'burrow']) if (players[r] && players[r].bot) putBot(r);
+        saveColony();
+        break;
+      case 'pause':
+        manualPaused = !manualPaused;
+        note(manualPaused ? `${NAME[role]} paused the colony.` : `${NAME[role]} woke the colony.`);
+        if (manualPaused) saveColony();
+        break;
+      case 'speed': {
+        const next = SPEEDS.includes(+body.speed) ? +body.speed : 1;
+        if (next !== simSpeed) {
+          simSpeed = next;
+          speedAcc = 0;
+          note(next === 1 ? `${NAME[role]} set the colony back to its natural pace.` : `${NAME[role]} set the pace to ${next}×.`);
+        }
+        break;
       }
-    } else if (body.type === 'bot') {
-      // summon a bot partner for the OTHER role (if no human holds it)
-      const other = role === 'bloom' ? 'burrow' : 'bloom';
-      if (roleStatus(other) !== 'human' && roleStatus(other) !== 'bot') addBot(other);
-    } else {
-      command(game, role, body);
+      case 'bot': {
+        // Invite the bot into the other seat, unless a person is there.
+        const o = other(role);
+        if (roleStatus(o) === 'free') { putBot(o); refreshBots(); note(`A gentle bot joined as ${NAME[o]}.`); }
+        break;
+      }
+      case 'swap': {
+        // Trade seats with whoever holds the other one — person, bot, or nobody.
+        const o = other(role);
+        const mine = players[role];
+        const theirs = roleStatus(o) === 'free' ? null : players[o];
+        players[o] = mine;
+        players[role] = theirs;
+        const bs = botStates[o];
+        botStates[o] = null;
+        botStates[role] = theirs && theirs.bot ? (bs || bot.newBotState()) : null;
+        refreshBots();
+        note(theirs && !theirs.bot ? 'Bloom and Burrow swapped seats.' : `${NAME[role]} moved to ${NAME[o]}.`);
+        break;
+      }
+      default:
+        command(game, role, body);
     }
-    return sendJSON(res, 200, { ok: true });
+    return sendJSON(res, 200, { ok: true, role: roleByToken(body.token) });
   }
 
   // ---- SSE state stream ----
   if (req.method === 'GET' && url.pathname === '/events') {
-    const role = roleByToken(url.searchParams.get('token'));
+    const token = url.searchParams.get('token');
+    const role = roleByToken(token);
     if (!role) return sendJSON(res, 403, { error: 'unknown token' });
     res.writeHead(200, {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      'Connection': 'keep-alive',
-      'Access-Control-Allow-Origin': '*',
-      'X-Accel-Buffering': 'no',
+      'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache',
+      'Connection': 'keep-alive', 'Access-Control-Allow-Origin': '*', 'X-Accel-Buffering': 'no',
     });
     res.write(': hello\n\n');
-    if (players[role].res) { try { players[role].res.end(); } catch (e) {} }
-    players[role].res = res;
-    players[role].everConnected = true;
+    const p = players[role];
+    if (p.res && p.res !== res) { try { p.res.end(); } catch (e) { /* gone */ } }
+    p.res = res;
+    p.seenAt = Date.now();
     req.on('close', () => {
-      if (players[role] && players[role].res === res) players[role].res = null;
+      for (const r of ['bloom', 'burrow']) if (players[r] && players[r].res === res) players[r].res = null;
     });
     return;
   }
 
-  // ---- lobby/debug state ----
+  // ---- lobby state ----
   if (req.method === 'GET' && url.pathname === '/state') {
     return sendJSON(res, 200, {
       roles: { bloom: roleStatus('bloom'), burrow: roleStatus('burrow') },
-      gameOver: game.gameOver,
-      edges: game.edges.length, ants: game.ants.length, // handy for headless tests
+      colony: { year: game.year, season: ['Spring', 'Summer', 'Autumn', 'Winter'][game.seasonIdx], hands: game.ants.length },
       chronicle,
     });
   }
@@ -212,51 +253,58 @@ const server = http.createServer(async (req, res) => {
   if (!file.startsWith(WEB)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('not found'); }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     res.end(data);
   });
 });
 
 // ---- main loop ----
+let saveAcc = 0;
 setInterval(() => {
   const sb = roleStatus('bloom'), su = roleStatus('burrow');
-  // run when both seats are filled AND at least one is a live human
-  const anyHuman = connected('bloom') || connected('burrow');
+  const anyHuman = sb === 'human' || su === 'human';
   const both = DEMO ? anyHuman : (sb !== 'free' && su !== 'free' && anyHuman);
   if (both && !manualPaused && !game.gameOver) {
-    // Pace changes how many whole sub-ticks a frame runs — same fidelity at
-    // every speed. The accumulator carries the remainder so half speeds simply
-    // skip frames instead of shortening them.
     speedAcc += simSpeed;
     const steps = Math.floor(speedAcc);
     speedAcc -= steps;
-    for (let i = 0; i < steps && !game.gameOver; i++) {
+    for (let i = 0; i < steps; i++) {
       for (const r of ['bloom', 'burrow']) {
-        if (DEMO && !botStates[r]) botStates[r] = bot.newBotState();
-        if ((DEMO || (players[r] && players[r].bot)) && botStates[r]) bot.act(game, r, botStates[r], TICK);
+        if (DEMO && !botStates[r] && !(players[r] && !players[r].bot && roleStatus(r) === 'human')) botStates[r] = bot.newBotState();
+        const isBot = players[r] && players[r].bot;
+        if ((isBot || (DEMO && roleStatus(r) !== 'human')) && botStates[r]) bot.act(game, r, botStates[r], TICK);
       }
       tick(game, TICK);
     }
+    saveAcc += TICK;
+    if (saveAcc >= 20) { saveAcc = 0; saveColony(); }
   }
 
-  if (game.year !== prevYear) { prevYear = game.year; chronicleUpdate(false); }
-  if (game.gameOver && !prevOver) chronicleUpdate(true);
-  prevOver = game.gameOver;
+  if (game.postcard && game.postcard.id !== lastPostcard) {
+    lastPostcard = game.postcard.id;
+    chronicle.postcards.push({ ...game.postcard, date: new Date().toISOString().slice(0, 10) });
+    if (chronicle.postcards.length > 16) chronicle.postcards.shift();
+    chronicleUpdate();
+    saveColony();
+  }
 
   const state = publicState(game);
   state.waiting = !both;
   state.paused = manualPaused;
   state.speed = simSpeed;
   state.speeds = SPEEDS;
-  state.chronicle = chronicle;
   state.roles = { bloom: sb, burrow: su };
-  const msg = `data: ${JSON.stringify(state)}\n\n`;
+  const json = JSON.stringify(state);
   for (const role of ['bloom', 'burrow']) {
-    if (players[role] && players[role].res) {
-      try { players[role].res.write(msg); } catch (e) { players[role].res = null; }
+    const p = players[role];
+    if (p && !p.bot && p.res) {
+      try { p.res.write(`data: {"you":"${role}",${json.slice(1)}\n\n`); } catch (e) { p.res = null; }
     }
   }
 }, TICK * 1000);
+
+process.on('SIGTERM', () => { saveColony(); process.exit(0); });
+process.on('SIGINT', () => { saveColony(); process.exit(0); });
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`Bloom & Burrow server on http://0.0.0.0:${PORT}`);

@@ -1,12 +1,20 @@
-// Bloom & Burrow client, v21 "one-tap rhythm".
-// Two tiny vocabularies, one shared colony:
-//   Bloom: commit one forager per trail, root favourite patches.
-//   Burrow: place gardens and nurseries beside the rooms they help.
+// Bloom & Burrow client, v22 "many hands".
+// Both players share one grammar on two boards:
+//   Send — tap a place to call a hand there (tap its − badge to send it back)
+//   Grow — spend what the partner's half made
+// The shared strip (pinch, goods, project) is identical on both screens, and a
+// small window shows the partner's half live.
 
 'use strict';
 
-const canvas = document.getElementById('view');
-const ctx = canvas.getContext('2d');
+const mainCanvas = document.getElementById('view');
+const miniCanvas = document.getElementById('mini');
+let canvas = mainCanvas;
+let ctx = mainCanvas.getContext('2d');
+const mainCtx = ctx;
+const miniCtx = miniCanvas.getContext('2d');
+let drawingMini = false;
+let drawingBoard = 'bloom';
 const $ = id => document.getElementById(id);
 
 let myRole = null;
@@ -15,17 +23,23 @@ let curr = null;
 let prev = null;
 let currAt = 0;
 let prevAt = 0;
-let tool = 'garden';
-// Bloom's seed can go three ways: root one patch, or build a work that changes
-// a whole neighbourhood. One tool at a time, cleared after every use.
-let seedTool = null;   // null | 'root' | 'waystation' | 'hedge'
+let tool = 'send';
 let portrait = false;
 let hoverWorld = null;
 let hoverCell = null;
+let hoverScreen = null;
 let lastBarsH = -1;
-let wishChoiceRenderKey = '';
+let events = null;
+let mainBoard = null;
 
 const seenToasts = new Set();
+const seenAsks = new Set();
+const askGlow = {};       // good -> until (ms) for goods my partner asked for
+
+const GOOD_ICON = { nectar: '🍯', leaves: '🍃', resin: '🟠', fungus: '🍄', honey: '🍯✦', compost: '🟤' };
+const GOOD_NAME = { nectar: 'nectar', leaves: 'leaves', resin: 'resin', fungus: 'mushrooms', honey: 'honey', compost: 'compost' };
+const ROLE_NAME = { bloom: 'Bloom', burrow: 'Burrow' };
+const other = role => (role === 'bloom' ? 'burrow' : 'bloom');
 
 // ---------- soft procedural sound ----------
 let audio = null;
@@ -46,89 +60,153 @@ function tone(freq, duration, type = 'sine', volume = 0.04, delay = 0) {
     const start = ac.currentTime + delay;
     osc.type = type;
     osc.frequency.value = freq;
-    gain.gain.setValueAtTime(Math.max(.0001, volume), start);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(Math.max(.0001, volume), start + Math.min(.4, duration / 4));
     gain.gain.exponentialRampToValueAtTime(.0001, start + duration);
     osc.connect(gain);
     gain.connect(ac.destination);
     osc.start(start);
-    osc.stop(start + duration);
+    osc.stop(start + duration + .05);
   } catch (_) { /* sound unlocks after the first gesture */ }
 }
 
 const snd = {
-  tap: () => tone(430, .07, 'sine', .025),
-  trail: () => { tone(330, .09, 'sine', .035); tone(495, .14, 'sine', .025, .07); },
-  plant: () => { tone(390, .09, 'triangle', .035); tone(585, .17, 'sine', .035, .08); },
-  tend: () => { tone(520, .08, 'sine', .035); tone(650, .12, 'sine', .03, .06); },
-  birth: () => { tone(523, .12, 'sine', .05); tone(659, .12, 'sine', .05, .1); tone(784, .2, 'sine', .045, .2); },
-  softBad: () => tone(185, .22, 'triangle', .025),
+  tap: () => tone(430, .09, 'sine', .025),
+  send: () => { tone(330, .1, 'sine', .035); tone(495, .16, 'sine', .025, .07); },
+  home: () => { tone(420, .1, 'sine', .03); tone(300, .16, 'sine', .022, .07); },
+  grow: () => { tone(390, .1, 'triangle', .035); tone(585, .2, 'sine', .035, .08); },
+  birth: () => { tone(523, .14, 'sine', .045); tone(659, .14, 'sine', .045, .1); tone(784, .24, 'sine', .04, .2); },
+  ask: () => { tone(660, .12, 'sine', .03); tone(880, .18, 'sine', .025, .1); },
+  softBad: () => tone(185, .24, 'triangle', .022),
 };
 
+// The hum is literal: each working room and each loaded forager adds a quiet
+// voice, so a colony that is running well sounds fuller than one that waits.
+const HUM_NOTES = [131, 165, 196, 247, 262, 330, 392];
 function ambientHum(now) {
   if (muted || !audio || audio.state !== 'running' || !curr || curr.waiting || curr.paused) return;
   if (now < nextHumAt) return;
-  nextHumAt = now + 7500 + Math.random() * 4500;
-  tone(131, 1.5, 'sine', .006);
-  tone(196, 1.25, 'sine', .004, .12);
+  nextHumAt = now + 5200 + Math.random() * 2600;
+  const working = curr.rooms.filter(r => r.active && r.present).length;
+  const loaded = curr.ants.filter(a => a.s === 1 && a.c).length;
+  const voices = Math.max(1, Math.min(HUM_NOTES.length, Math.round(working / 2 + loaded / 4)));
+  for (let i = 0; i < voices; i++) tone(HUM_NOTES[i], 2.8, 'sine', .0045, i * .22);
 }
 
 $('muteBtn').onclick = () => {
   muted = !muted;
   $('muteBtn').textContent = muted ? '×' : '♪';
-  $('muteBtn').setAttribute('aria-label', muted ? 'Turn sound on' : 'Turn sound off');
 };
 
 document.addEventListener('pointerdown', () => {
-  try {
-    const ac = audioContext();
-    if (ac.state === 'suspended') ac.resume();
-  } catch (_) { /* unsupported */ }
+  try { const ac = audioContext(); if (ac.state === 'suspended') ac.resume(); } catch (_) { /* unsupported */ }
 }, { passive: true });
 
-// ---------- lobby & connection ----------
-async function join(role) {
+// ---------- seats & connection ----------
+// The page remembers its seat, so a reload (or a server restart) slips back
+// into the same chair without a trip through the lobby.
+function remember() {
+  try { localStorage.setItem('bbSeat', JSON.stringify({ token, role: myRole })); } catch (_) { /* private mode */ }
+}
+function remembered() {
+  try { return JSON.parse(localStorage.getItem('bbSeat') || 'null'); } catch (_) { return null; }
+}
+
+async function join(role, opts = {}) {
+  let response;
   try {
-    const response = await fetch('/join', {
+    response = await fetch('/join', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role }),
+      body: JSON.stringify({ role, token: opts.token || token }),
     });
-    if (!response.ok) {
-      $(role + 'Taken').classList.remove('hidden');
-      return;
-    }
-    const data = await response.json();
-    myRole = data.role;
-    token = data.token;
-    document.body.dataset.role = myRole;
-
-    const events = new EventSource('/events?token=' + encodeURIComponent(token));
-    events.onmessage = event => {
-      prev = curr;
-      prevAt = currAt;
-      curr = JSON.parse(event.data);
-      currAt = performance.now();
-      window.__state = curr;
-      onState();
-    };
-
-    $('lobby').classList.add('hidden');
-    $('topbar').classList.remove('hidden');
-    $(myRole + 'Bar').classList.remove('hidden');
-    $('roleInfo').textContent = myRole === 'bloom' ? '✿ Bloom' : '⌂ Burrow';
-
-    const partnerUrl = new URL(location.origin + location.pathname);
-    partnerUrl.searchParams.set('role', myRole === 'bloom' ? 'burrow' : 'bloom');
-    $('shareUrl').textContent = partnerUrl.href;
-    $('shareUrl').href = partnerUrl.href;
-
-    layoutCanvas();
-    setTimeout(layoutCanvas, 250);
   } catch (_) {
-    const taken = $(role + 'Taken');
-    taken.textContent = 'The colony could not be reached';
-    taken.classList.remove('hidden');
+    if (!opts.quiet) { $(role + 'Taken').textContent = 'The colony could not be reached'; $(role + 'Taken').classList.remove('hidden'); }
+    return false;
   }
+  if (!response.ok) {
+    if (!opts.quiet) {
+      $(role + 'Taken').textContent = 'Someone is playing here right now';
+      $(role + 'Taken').classList.remove('hidden');
+    }
+    return false;
+  }
+  const data = await response.json();
+  token = data.token;
+  setRole(data.role);
+  remember();
+  connect();
+  $('lobby').classList.add('hidden');
+  $('topbar').classList.remove('hidden');
+  $('sharedBar').classList.remove('hidden');
+  return true;
+}
+
+function connect() {
+  if (events) events.close();
+  events = new EventSource('/events?token=' + encodeURIComponent(token));
+  events.onmessage = event => {
+    prev = curr;
+    prevAt = currAt;
+    curr = JSON.parse(event.data);
+    currAt = performance.now();
+    window.__state = curr;
+    if (curr.you && curr.you !== myRole) setRole(curr.you);
+    onState();
+  };
+  events.onerror = () => { setTimeout(heartbeat, 800); };
+}
+
+function setRole(role) {
+  if (myRole === role) return;
+  myRole = role;
+  document.body.dataset.role = role;
+  $('roleInfo').textContent = role === 'bloom' ? '✿ Bloom' : '⌂ Burrow';
+  $('bloomBar').classList.toggle('hidden', role !== 'bloom');
+  $('burrowBar').classList.toggle('hidden', role !== 'burrow');
+  tool = role === 'bloom' ? 'send' : 'hands';
+  syncToolButtons();
+  const partnerUrl = new URL(location.origin + location.pathname);
+  partnerUrl.searchParams.set('role', other(role));
+  $('shareUrl').textContent = partnerUrl.href;
+  $('shareUrl').href = partnerUrl.href;
+  coachIndex = 0; coachVisible = false;
+  remember();
+  layoutCanvas();
+  setTimeout(layoutCanvas, 250);
+}
+
+// A heartbeat keeps the seat alive. If the server no longer knows this page
+// (it restarted, or the seat lapsed), quietly take the same seat back.
+async function heartbeat() {
+  if (!token) return;
+  try {
+    const r = await fetch('/cmd', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, type: 'ping' }),
+    });
+    if (r.status === 403) {
+      const ok = await join(myRole, { quiet: true, token: null });
+      if (!ok) backToLobby('Someone else took this seat while you were away.');
+    } else if (r.ok) {
+      const d = await r.json();
+      if (d.role && d.role !== myRole) setRole(d.role);
+    }
+  } catch (_) { /* server restarting — try again next beat */ }
+}
+setInterval(heartbeat, 4000);
+
+function backToLobby(msg) {
+  if (events) events.close();
+  events = null;
+  token = null; myRole = null; curr = null;
+  try { localStorage.removeItem('bbSeat'); } catch (_) { /* ignore */ }
+  for (const id of ['topbar', 'sharedBar', 'bloomBar', 'burrowBar', 'giftBar', 'partnerWindow']) $(id).classList.add('hidden');
+  $('overlay').classList.remove('hidden');
+  for (const id of ['waiting', 'pausePanel', 'gameover']) $(id).classList.add('hidden');
+  $('lobby').classList.remove('hidden');
+  if (msg) showToast(msg, true);
+  pollLobby();
 }
 
 function cmd(obj) {
@@ -137,97 +215,131 @@ function cmd(obj) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token, ...obj }),
-  }).catch(() => {});
+  }).then(r => (r.ok ? r.json() : null)).then(d => { if (d && d.role && d.role !== myRole) setRole(d.role); }).catch(() => {});
 }
 
 $('joinBloom').onclick = () => join('bloom');
 $('joinBurrow').onclick = () => join('burrow');
-// Pace belongs to the colony, not to one browser: it is a shared command, so
-// both players always watch the same clock.
+
 const SPEED_LABEL = { 0.5: '½×', 1: '1×', 1.5: '1½×', 2: '2×', 3: '3×' };
 function speedLabel(v) { return SPEED_LABEL[v] || `${v}×`; }
-
 $('speedBtn').onclick = () => {
   if (!curr) return;
   const list = curr.speeds || [0.5, 1, 1.5, 2, 3];
-  const at = list.indexOf(curr.speed);
-  cmd({ type: 'speed', speed: list[(at + 1) % list.length] });
+  cmd({ type: 'speed', speed: list[(list.indexOf(curr.speed) + 1) % list.length] });
 };
-
 $('pauseBtn').onclick = () => cmd({ type: 'pause' });
 $('resumeBtn').onclick = () => cmd({ type: 'pause' });
 $('restartBtn').onclick = () => cmd({ type: 'restart' });
+$('botBtn').onclick = () => cmd({ type: 'bot' });
+$('pauseBotBtn').onclick = () => cmd({ type: 'bot' });
+
+// Seat switching: one tap arms it, a second tap swaps — with a person, the
+// bot, or an empty chair. Nothing about the colony changes.
+let seatArmed = null;
+function armSwap(button, label) {
+  if (seatArmed === button) {
+    seatArmed = null;
+    button.textContent = label;
+    cmd({ type: 'swap' });
+    snd.tap();
+    return;
+  }
+  seatArmed = button;
+  const o = curr && curr.roles ? curr.roles[other(myRole)] : 'free';
+  button.textContent = o === 'human' ? `Tap again — swap with your partner` : `Tap again — play ${ROLE_NAME[other(myRole)]}`;
+  setTimeout(() => { if (seatArmed === button) { seatArmed = null; button.textContent = label; if (button.id === 'seatBtn') button.innerHTML = `⇄ <span id="roleInfo">${myRole === 'bloom' ? '✿ Bloom' : '⌂ Burrow'}</span>`; } }, 4000);
+}
+$('seatBtn').onclick = () => armSwap($('seatBtn'), '');
+$('swapBtn').onclick = () => armSwap($('swapBtn'), 'Switch seats');
+$('waitSwapBtn').onclick = () => armSwap($('waitSwapBtn'), 'Switch to the other seat');
+
 let restartArmed = false;
 let restartArmTimer = null;
 function resetRestartButton() {
   restartArmed = false;
   clearTimeout(restartArmTimer);
-  const button = $('pauseRestartBtn');
-  button.textContent = 'Restart this colony';
-  button.classList.remove('armed');
+  $('pauseRestartBtn').textContent = 'Restart this colony';
+  $('pauseRestartBtn').classList.remove('armed');
 }
 $('pauseRestartBtn').onclick = () => {
   const button = $('pauseRestartBtn');
   if (!restartArmed) {
     restartArmed = true;
-    button.textContent = 'Tap again to begin anew';
+    button.textContent = 'Tap again to begin a new colony';
     button.classList.add('armed');
     clearTimeout(restartArmTimer);
     restartArmTimer = setTimeout(resetRestartButton, 4500);
     return;
   }
-  restartArmed = false;
-  clearTimeout(restartArmTimer);
+  resetRestartButton();
   button.textContent = 'Restarting…';
   cmd({ type: 'restart' });
 };
-$('botBtn').onclick = () => cmd({ type: 'bot' });
 $('copyBtn').onclick = async () => {
-  const link = $('shareUrl').href;
   try {
-    await navigator.clipboard.writeText(link);
+    await navigator.clipboard.writeText($('shareUrl').href);
     $('copyBtn').textContent = 'Copied!';
     setTimeout(() => { $('copyBtn').textContent = 'Copy link'; }, 1500);
-  } catch (_) {
-    $('shareUrl').focus();
-  }
+  } catch (_) { $('shareUrl').focus(); }
 };
 
-const SEED_TOOLS = [['plantBtn', 'root']];
-function setSeedTool(tool) {
-  seedTool = seedTool === tool ? null : tool;
-  for (const [id, name] of SEED_TOOLS) $(id).classList.toggle('on', seedTool === name);
+// ---------- tools ----------
+function syncToolButtons() {
+  document.querySelectorAll('.tool').forEach(b => b.classList.toggle('active', b.dataset.tool === tool));
   updatePrompt();
 }
-for (const [id, name] of SEED_TOOLS) $(id).onclick = () => { setSeedTool(name); snd.tap(); };
-
-for (const button of document.querySelectorAll('.room-tool')) {
+for (const button of document.querySelectorAll('.tool')) {
   button.onclick = () => {
-    tool = button.dataset.tool;
-    document.querySelectorAll('.room-tool').forEach(b => b.classList.toggle('active', b === button));
-    updatePrompt();
+    const t = button.dataset.tool;
+    tool = (tool === t) ? (myRole === 'bloom' ? 'send' : 'hands') : t;
+    syncToolButtons();
     snd.tap();
   };
 }
+function resetTool() { tool = myRole === 'bloom' ? 'send' : 'hands'; syncToolButtons(); }
 
-$('wishChoices').onclick = event => {
-  if (myRole !== 'burrow') return;
-  const button = event.target.closest('[data-wish]');
-  if (!button) return;
-  cmd({ type: 'wish', wish: button.dataset.wish });
-  snd.tend();
-};
+$('dockPlus').onclick = () => { cmd({ type: 'send', target: { kind: 'dock' } }); snd.send(); };
+$('dockMinus').onclick = () => { cmd({ type: 'recall', target: { kind: 'dock' } }); snd.home(); };
 
+$('goodsRow').addEventListener('click', event => {
+  const chip = event.target.closest('[data-good]');
+  if (!chip) return;
+  cmd({ type: 'ask', good: chip.dataset.good });
+  chip.classList.add('asked');
+  setTimeout(() => chip.classList.remove('asked'), 900);
+  snd.ask();
+});
+$('projectCard').addEventListener('click', event => {
+  const b = event.target.closest('[data-vote]');
+  if (!b) return;
+  cmd({ type: 'vote', key: b.dataset.vote });
+  snd.tap();
+});
+$('giftChoices').addEventListener('click', event => {
+  const b = event.target.closest('[data-gift]');
+  if (!b) return;
+  cmd({ type: 'gift', key: b.dataset.gift });
+  snd.grow();
+});
+
+// ---------- lobby ----------
 {
   const params = new URLSearchParams(location.search);
   const wanted = params.get('role');
+  const seat = remembered();
   if (wanted === 'bloom' || wanted === 'burrow') {
-    join(wanted).then(() => {
-      if (params.get('bot') && token) cmd({ type: 'bot' });
-    });
+    join(wanted, { token: seat && seat.token }).then(ok => { if (ok && params.get('bot')) cmd({ type: 'bot' }); });
+  } else if (seat && seat.role) {
+    join(seat.role, { token: seat.token, quiet: true });
   }
 }
 
+const STATUS_TEXT = {
+  free: null,
+  bot: 'The bot is playing here — take over anytime',
+  human: 'Someone is playing here right now',
+};
 async function pollLobby() {
   if (myRole) return;
   try {
@@ -235,14 +347,23 @@ async function pollLobby() {
     for (const role of ['bloom', 'burrow']) {
       const status = state.roles[role];
       const label = $(role + 'Taken');
-      label.classList.toggle('hidden', status === 'free');
-      label.textContent = status === 'bot' ? 'A bot is here — take over anytime' : 'Already tended';
-      $(role === 'bloom' ? 'joinBloom' : 'joinBurrow').disabled = status === 'human';
+      label.classList.toggle('hidden', !STATUS_TEXT[status]);
+      label.textContent = STATUS_TEXT[status] || '';
+      const button = $(role === 'bloom' ? 'joinBloom' : 'joinBurrow');
+      button.disabled = status === 'human';
+      button.firstChild.textContent = status === 'bot'
+        ? 'Take over from the bot '
+        : (role === 'bloom' ? 'Tend the meadow ' : 'Grow the burrow ');
     }
-    if (state.chronicle && state.chronicle.best && state.chronicle.best.score > 0) {
-      const best = state.chronicle.best;
-      $('chronicleLine').textContent = `✦ Best together: ${best.ants} ants · ${best.tier} · Year ${best.year}`;
-      $('chronicleLine').classList.remove('hidden');
+    if (state.colony && (state.colony.year > 1 || state.colony.hands > 8)) {
+      $('colonyLine').textContent = `Your colony is waiting: Year ${state.colony.year}, ${state.colony.season}, ${state.colony.hands} hands.`;
+      $('colonyLine').classList.remove('hidden');
+    }
+    const ch = state.chronicle || {};
+    if (ch.postcards && ch.postcards.length) {
+      $('shelf').classList.remove('hidden');
+      $('shelfCards').innerHTML = ch.postcards.slice(-6).reverse().map(pc =>
+        `<div class="shelf-card"><b>Year ${pc.year}</b><span>${pc.handsFrom}→${pc.handsTo} 🐜</span><span>${pc.verdict || ''}</span><small>${(pc.landmarks || []).length} landmarks${pc.date ? ' · ' + pc.date : ''}</small></div>`).join('');
     }
   } catch (_) { /* server may be restarting */ }
   setTimeout(pollLobby, 2000);
@@ -250,96 +371,82 @@ async function pollLobby() {
 pollLobby();
 
 // ---------- state-driven interface ----------
-let lastAnts = -1;
-let lastMilestone = -1;
+let lastHands = -1;
+let lastTier = -1;
 let lastPostcard = -1;
 let lastSeasonIdx = -1;
-let lastLedge = -1;
-let lastHarvests = -1;
+let lastProject = null;
 
-const SEASON_COLORS = {
-  Spring: '#8ead78',
-  Summer: '#d8b45c',
-  Autumn: '#c9824d',
-  Winter: '#91adbb',
-};
+const SEASON_COLORS = { Spring: '#8ead78', Summer: '#d8b45c', Autumn: '#c9824d', Winter: '#91adbb' };
 
-function previousMilestone(milestone) {
-  if (milestone <= 0) return 8;
-  return milestone <= 4 ? [8, 10, 14, 20, 28][milestone] : 28 + (milestone - 4) * 10;
-}
+function boardRole(s) { return s && s.winter && myRole === 'bloom' ? 'burrow' : myRole; }
 
 function onState() {
   const s = curr;
-  const waiting = s.waiting && !s.gameOver;
-  const paused = s.paused && !waiting && !s.gameOver;
-  if (!paused && (restartArmed || $('pauseRestartBtn').textContent !== 'Restart this colony')) resetRestartButton();
-  $('overlay').classList.toggle('hidden', !waiting && !paused && !s.gameOver);
+  const waiting = s.waiting;
+  const paused = s.paused && !waiting;
+  if (!paused && restartArmed) resetRestartButton();
+  $('overlay').classList.toggle('hidden', !waiting && !paused);
   $('waiting').classList.toggle('hidden', !waiting);
   $('pausePanel').classList.toggle('hidden', !paused);
-  $('gameover').classList.toggle('hidden', !s.gameOver);
+  $('gameover').classList.add('hidden');
   $('lobby').classList.add('hidden');
+  $('pauseBotBtn').classList.toggle('hidden', !(s.roles && s.roles[other(myRole)] === 'free'));
 
-  $('pauseBtn').classList.toggle('on', !!s.paused);
   $('pauseBtn').textContent = s.paused ? '▶' : 'Ⅱ';
   $('pauseBtn').disabled = waiting;
   updateSpeed(s);
+  if (seatArmed !== $('seatBtn')) $('seatBtn').innerHTML = `⇄ <span id="roleInfo">${myRole === 'bloom' ? '✿ Bloom' : '⌂ Burrow'}</span>`;
 
   const seasonName = s.seasons[s.seasonIdx].name;
   $('seasonPill').textContent = `${seasonName} · Year ${s.year}`;
   $('seasonFill').style.width = `${100 * s.seasonT / s.seasonLen}%`;
   $('seasonFill').style.background = SEASON_COLORS[seasonName];
 
-  const out = s.ants.filter(a => a.s === 1).length;
-  $('antInfo').textContent = `🐜 ${s.ants.length} → ${s.nextMilestone}`;
-  const previous = previousMilestone(s.milestone);
-  const growth = Math.max(0, Math.min(1, (s.ants.length - previous) / Math.max(1, s.nextMilestone - previous)));
-  $('growthFill').style.width = `${growth * 100}%`;
-  $('scoreInfo').textContent = `✦ ${s.score}`;
+  const tierFrom = s.tier === 0 ? 8 : s.tierAt[s.tier - 1];
+  $('antInfo').textContent = s.nextTier ? `🐜 ${s.hands} · next at ${s.nextTier}` : `🐜 ${s.hands}`;
+  $('growthFill').style.width = `${s.nextTier ? Math.max(0, Math.min(1, (s.hands - tierFrom) / (s.nextTier - tierFrom))) * 100 : 100}%`;
+  $('doorInfo').textContent = s.doorstep ? `💤 ${s.doorstep} on the doorstep` : '💤 doorstep empty';
+  $('doorInfo').classList.toggle('waiting-hands', s.doorstep > 0);
 
-  if (seasonName === 'Winter') {
-    $('flowInfo').textContent = `☾ ${s.ants.length - out} ants cozy underground`;
-  } else if (s.dock.nectar + s.dock.leaves > 0) {
-    $('flowInfo').textContent = `↘ ${s.dock.nectar + s.dock.leaves} gifts crossing the dock`;
-  } else {
-    $('flowInfo').textContent = `${out} foraging · ${s.ants.length - out} working below`;
-  }
+  updateShared(s);
+  updateGift(s);
+  if (myRole === 'bloom') updateBloomBar(s); else updateBurrowBar(s);
+  updatePartnerWindow(s);
 
-  if (myRole === 'bloom') updateBloomBar(s);
-  else updateBurrowBar(s);
-
-  if (lastAnts >= 0 && s.ants.length > lastAnts && !s.paused) {
+  if (lastHands >= 0 && s.hands > lastHands && !s.paused) {
     snd.birth();
-    confetti(28);
-    showBanner(`A new ant joins the colony · ${s.ants.length} 🐜`, 2.6);
+    confetti(20);
+    showBanner(`A new hand naps on the doorstep · ${s.hands} 🐜`, 2.4);
   }
-  if (lastMilestone >= 0 && s.milestone > lastMilestone) {
-    snd.birth();
-    confetti(65);
-    showBanner(`✨ ${s.tier} · more room to grow`, 3.2);
-  }
+  if (lastTier >= 0 && s.tier > lastTier) { confetti(70); showBanner('✨ The colony opens up', 3.2); }
   if (lastSeasonIdx >= 0 && s.seasonIdx !== lastSeasonIdx && !s.paused) {
     const icon = { Spring: '❀', Summer: '☀', Autumn: '❧', Winter: '❄' }[seasonName];
-    const line = seasonName === 'Winter' ? `${icon} Winter · everyone comes home` : `${icon} ${seasonName}`;
-    showBanner(line, 2.2);
+    showBanner(seasonName === 'Winter' ? `${icon} Winter · everyone comes home` : `${icon} ${seasonName}`, 2.6);
+    layoutCanvas();
   }
-  if (myRole === 'bloom' && lastLedge >= 0 && s.seeds.ledge > lastLedge) {
-    snd.plant();
-  }
-  if (myRole === 'burrow' && lastHarvests >= 0 && s.stats.harvests > lastHarvests) {
-    snd.tend();
+  if (lastProject && !s.project && s.offers.length) { confetti(60); snd.birth(); }
+  for (const ask of s.asks || []) {
+    if (seenAsks.has(ask.id)) continue;
+    seenAsks.add(ask.id);
+    if (ask.from === myRole) continue;
+    askGlow[ask.good] = performance.now() + 7000;
+    showToast(`${ROLE_NAME[ask.from]} asks for ${GOOD_ICON[ask.good]} ${GOOD_NAME[ask.good]}`);
+    snd.ask();
   }
 
-  if (s.postcard && s.postcard.id !== lastPostcard) showPostcard(s.postcard);
+  if (s.postcard && s.postcard.id !== lastPostcard) {
+    if (lastPostcard !== -1) showPostcard(s.postcard);
+    lastPostcard = s.postcard.id;
+  } else if (!s.postcard) lastPostcard = 0;
   showToasts(s.toasts);
   coachTick(s);
   updatePrompt();
 
-  lastAnts = s.ants.length;
-  lastMilestone = s.milestone;
+  lastHands = s.hands;
+  lastTier = s.tier;
   lastSeasonIdx = s.seasonIdx;
-  lastLedge = s.seeds.ledge;
-  lastHarvests = s.stats.harvests;
+  lastProject = s.project ? s.project.key : null;
 }
 
 let speedRenderKey = '';
@@ -347,123 +454,152 @@ function updateSpeed(s) {
   const speed = s.speed || 1;
   $('speedBtn').textContent = speedLabel(speed);
   $('speedBtn').classList.toggle('on', speed !== 1);
-  $('speedBtn').title = `Colony pace ${speedLabel(speed)} — tap to change`;
-
-  // Same stable-node trick as the wish buttons: state streams several times a
-  // second, and replacing a button mid-gesture swallows the tap.
   const list = s.speeds || [0.5, 1, 1.5, 2, 3];
   if (speedRenderKey !== list.join(',')) {
-    $('speedChoices').innerHTML = list
-      .map(v => `<button type="button" data-speed="${v}">${speedLabel(v)}</button>`).join('');
+    $('speedChoices').innerHTML = list.map(v => `<button type="button" data-speed="${v}">${speedLabel(v)}</button>`).join('');
     speedRenderKey = list.join(',');
   }
-  for (const button of $('speedChoices').children) {
-    button.classList.toggle('on', +button.dataset.speed === speed);
-  }
+  for (const button of $('speedChoices').children) button.classList.toggle('on', +button.dataset.speed === speed);
 }
-
 $('speedChoices').addEventListener('click', event => {
   const button = event.target.closest('button[data-speed]');
   if (button) cmd({ type: 'speed', speed: +button.dataset.speed });
 });
 
-function updateBloomBar(s) {
-  const need = s.need === 'nectar' ? ['🍯', 'nectar'] : ['🍃', 'leaves'];
-  const unrooted = s.sources.filter(source => !source.pl).length;
-  $('needInfo').innerHTML = `<small>The nest needs</small><b>${need[0]} ${need[1]}</b>`;
-  $('routeInfo').innerHTML = `<small>Foragers out</small><b>${s.route.used} / ${s.route.cap}</b>`;
-  $('seedCount').textContent = unrooted === 0
-    ? 'all 8 rooted'
-    : (s.seeds.ledge > 0
-      ? `${s.seeds.ledge} ready`
-      : `growing ${s.seedProgress.now}/${s.seedProgress.next}`);
-  $('plantBtn').disabled = s.seeds.ledge <= 0 || unrooted === 0;
-  for (const [id, name] of SEED_TOOLS) {
-    if ($(id).disabled && seedTool === name) setSeedTool(null);
+// The shared strip: identical on both screens. Nodes are kept stable between
+// state updates so a tap that lands mid-update is never swallowed.
+let goodsKey = '';
+let projectKey = '';
+function updateShared(s) {
+  const pinch = s.pinch || { side: 'none', text: '' };
+  const mine = (pinch.side === 'meadow' && myRole === 'bloom') || (pinch.side === 'nest' && myRole === 'burrow');
+  $('pinchLine').textContent = pinch.text + (mine ? '  ← you' : '');
+  $('pinchLine').className = `pinch side-${pinch.side}${mine ? ' mine' : ''}`;
+
+  const goods = ['nectar', 'leaves', 'resin', 'fungus', 'honey'].filter(g => s.caps[g] > 0);
+  goods.push('compost');
+  const key = goods.join(',');
+  if (key !== goodsKey) {
+    $('goodsRow').innerHTML = goods.map(g => `<button type="button" class="good-chip" data-good="${g}" title="Ask for ${GOOD_NAME[g]}">`
+      + `<span class="gi">${GOOD_ICON[g]}</span><b></b><small></small></button>`).join('');
+    goodsKey = key;
   }
-}
-
-function wishGood(icon, progress, target) {
-  if (!target) return '';
-  return `<span class="wish-good ${progress >= target ? 'done' : ''}">${icon} ${progress}/${target}</span>`;
-}
-
-function updateWishBar(s) {
-  const bar = $('wishBar');
-  const choices = $('wishChoices');
-  const progress = $('wishProgress');
-  const copy = $('wishCopy');
-  const wishState = s.wish || { offers: [], active: null };
-
-  if ((!wishState.offers.length && !wishState.active) || s.winter) {
-    wishChoiceRenderKey = '';
-    bar.classList.add('hidden');
-    return;
+  const now = performance.now();
+  for (const chip of $('goodsRow').children) {
+    const g = chip.dataset.good;
+    const have = g === 'compost' ? s.compost : s.store[g];
+    const cap = g === 'compost' ? s.compostCap : s.caps[g];
+    const f = s.flows[g] || { in: 0, out: 0 };
+    chip.querySelector('b').textContent = `${have}/${cap}`;
+    chip.querySelector('small').textContent = `+${Math.round(f.in)} −${Math.round(f.out)}/min`;
+    chip.classList.toggle('full', have >= cap);
+    chip.classList.toggle('low', have <= Math.max(1, cap * 0.15));
+    chip.classList.toggle('glow', (askGlow[g] || 0) > now);
   }
-  bar.classList.remove('hidden');
 
-  if (wishState.offers.length) {
-    progress.classList.add('hidden');
-    choices.classList.remove('hidden');
-    const canChoose = myRole === 'burrow';
-    copy.innerHTML = canChoose
-      ? '<small>Burrow planning</small><b>Choose one priority</b>'
-      : '<small>Seasonal planning</small><b>Burrow is choosing</b>';
-    const renderKey = `${myRole}:${wishState.offers.map(offer => offer.type).join(',')}`;
-    // State arrives several times per second. Keeping these DOM nodes stable
-    // lets a normal pointerdown/pointerup become a click instead of replacing
-    // the button halfway through the gesture.
-    if (wishChoiceRenderKey !== renderKey) {
-      choices.innerHTML = wishState.offers.map(offer => canChoose
-        ? `<button type="button" data-wish="${offer.type}"><span>${offer.icon}</span><b>${offer.title}</b>`
-          + `<small>${offer.ask} · ${offer.reward}</small></button>`
-        : `<div class="wish-option" aria-disabled="true"><span>${offer.icon}</span><b>${offer.title}</b>`
-          + `<small>${offer.ask} · ${offer.reward}</small></div>`).join('');
-      wishChoiceRenderKey = renderKey;
+  const card = $('projectCard');
+  if (s.project) {
+    const p = s.project;
+    const k = 'p:' + p.key;
+    if (projectKey !== k) {
+      card.innerHTML = `<div class="pc-head"><span class="pc-icon">${p.icon}</span><span><b>${p.title}</b><small>${p.perk}</small></span></div><div class="pc-bars"></div>`;
+      projectKey = k;
     }
-    return;
+    card.querySelector('.pc-bars').innerHTML = Object.keys(p.needs).map(g =>
+      `<span class="pc-bar"><i style="width:${Math.round(100 * Math.min(1, p.got[g] / p.needs[g]))}%"></i><em>${GOOD_ICON[g]} ${p.got[g]}/${p.needs[g]}</em></span>`).join('');
+  } else if (s.offers.length) {
+    const k = 'o:' + s.offers.map(o => o.key).join(',');
+    if (projectKey !== k) {
+      card.innerHTML = '<div class="pc-choose"><small>Choose the next project together — both tap the same card</small><div class="pc-offers">'
+        + s.offers.map(o => `<button type="button" data-vote="${o.key}"><span class="pc-icon">${o.icon}</span><b>${o.title}</b>`
+          + `<small>${o.perk}</small><small class="pc-needs">${Object.keys(o.needs).map(g => `${o.needs[g]}${GOOD_ICON[g]}`).join(' ')}</small><i class="votes"></i></button>`).join('')
+        + '</div></div>';
+      projectKey = k;
+    }
+    for (const b of card.querySelectorAll('[data-vote]')) {
+      const marks = [];
+      if (s.votes.bloom === b.dataset.vote) marks.push('✿');
+      if (s.votes.burrow === b.dataset.vote) marks.push('⌂');
+      b.querySelector('.votes').textContent = marks.join(' ');
+      b.classList.toggle('mine', s.votes[myRole] === b.dataset.vote);
+      b.classList.toggle('theirs', s.votes[other(myRole)] === b.dataset.vote);
+    }
+  } else {
+    card.innerHTML = '';
+    projectKey = '';
   }
-
-  wishChoiceRenderKey = '';
-  const wish = wishState.active;
-  choices.classList.add('hidden');
-  progress.classList.remove('hidden');
-  copy.innerHTML = `<small>Colony wish</small><b>${wish.icon} ${wish.title}</b>`;
-  progress.innerHTML = wish.completed
-    ? `<b class="wish-complete">✓ ${wish.reward}</b>`
-    : wishGood('🍯', wish.progress.nectar, wish.target.nectar)
-      + wishGood('🍃', wish.progress.leaves, wish.target.leaves)
-      + `<small>${wish.reward}</small>`;
 }
 
-function updateSupplyBar(s) {
-  const caps = s.pantryCap || { nectar: 99, leaves: 99, fungus: 99 };
-  const demand = s.demand || { nectar: 0, leaves: 0, fungus: 0 };
-  const shortage = [
-    ['🍯', 'nectar'], ['🍃', 'leaves'], ['🍄', 'fungus'],
-  ].map(([icon, type]) => [icon, Math.max(0, demand[type] - s.store[type])]).filter(([, amount]) => amount > 0);
-  $('demandInfo').innerHTML = `<small>Next cycles · ${shortage.length ? 'short' : 'covered ✓'}</small>`
-    + `<b>${shortage.length ? shortage.map(([icon, amount]) => `${icon}${amount}`).join(' &nbsp;') : `🍯${demand.nectar} &nbsp;🍃${demand.leaves} &nbsp;🍄${demand.fungus}`}</b>`;
-  $('demandInfo').classList.toggle('shortage', shortage.length > 0);
-  $('capacityInfo').innerHTML = `<small>Pantry / capacity · ▣ ${s.larders || 0}</small>`
-    + `<b>🍯${s.store.nectar}/${caps.nectar} &nbsp;🍃${s.store.leaves}/${caps.leaves} &nbsp;🍄${s.store.fungus}/${caps.fungus}</b>`;
-  $('capacityInfo').classList.toggle('near-full', ['nectar', 'leaves', 'fungus']
-    .some(type => s.store[type] >= caps[type]));
+let giftKey = '';
+function updateGift(s) {
+  const bar = $('giftBar');
+  if (!s.gift) { bar.classList.add('hidden'); giftKey = ''; return; }
+  bar.classList.remove('hidden');
+  const mine = s.gift.chooser === myRole;
+  const forMe = (s.gift.forHalf === 'nest') === (myRole === 'burrow');
+  $('giftCopy').innerHTML = mine
+    ? `<small>A season gift for ${ROLE_NAME[other(myRole)]}</small><b>Ask what they need, then pick one</b>`
+    : `<small>${ROLE_NAME[s.gift.chooser]} is choosing</small><b>${forMe ? 'a gift for you — tell them what would help' : 'a season gift'}</b>`;
+  const k = `${myRole}:${s.gift.options.map(o => o.key).join(',')}`;
+  if (giftKey !== k) {
+    $('giftChoices').innerHTML = s.gift.options.map(o => mine
+      ? `<button type="button" data-gift="${o.key}"><b>${o.title}</b><small>${o.text}</small></button>`
+      : `<div class="gift-option"><b>${o.title}</b><small>${o.text}</small></div>`).join('');
+    giftKey = k;
+  }
 }
+
+function updateBloomBar(s) {
+  $('compostInfo').innerHTML = `<small>Compost</small><b>🟤 ${s.compost}/${s.compostCap}</b>`;
+  for (const b of document.querySelectorAll('#bloomBar .tool')) {
+    const t = b.dataset.tool;
+    const cost = t === 'enrich' ? s.costs.enrich : (t.startsWith('sow') ? s.costs.sow : (t === 'send' ? 0 : s.costs.work));
+    b.classList.toggle('hidden', (b.classList.contains('tier1') && s.tier < 1) || (b.classList.contains('tier2') && s.tier < 2));
+    b.classList.toggle('short', s.compost < cost);
+  }
+  if (s.winter && tool !== 'send') resetTool();
+}
+
+function costText(cost) { return Object.keys(cost).map(k => `${cost[k]}${GOOD_ICON[k]}`).join(' '); }
+function canAfford(s, cost) { return Object.keys(cost).every(k => (s.store[k] || 0) >= cost[k]); }
 
 function updateBurrowBar(s) {
-  const caps = s.pantryCap || { nectar: 99, leaves: 99, fungus: 99 };
-  $('pantryInfo').innerHTML = [
-    ['🍯', s.store.nectar, 'nectar'],
-    ['🍃', s.store.leaves, 'leaves'],
-    ['🍄', s.store.fungus, 'fungus'],
-  ].map(([icon, value, label]) =>
-    `<span class="pantry-item ${value >= caps[label] ? 'full' : ''}"><b>${icon} ${value}/${caps[label]}</b><small>${label}</small></span>`).join('');
   $('roomInfo').innerHTML = `<small>Chambers</small><b>${s.room.used} / ${s.room.cap}</b>`;
-  for (const button of document.querySelectorAll('.room-tool')) {
-    const enough = button.dataset.tool === 'garden' ? s.store.leaves >= 2 : s.store.nectar >= 2;
-    button.classList.toggle('short', !enough);
+  $('dockInfo').textContent = `${s.dockCrew.used}/${s.dockCrew.cap}`;
+  $('dockPlus').disabled = s.dockCrew.used >= s.dockCrew.cap;
+  $('dockMinus').disabled = s.dockCrew.used === 0;
+  $('costGarden').textContent = costText(s.costs.garden);
+  $('costNursery').textContent = costText(s.costs.nursery);
+  $('costHoney').textContent = costText(s.costs.honey);
+  for (const b of document.querySelectorAll('#burrowBar .tool')) {
+    const t = b.dataset.tool;
+    b.classList.toggle('hidden', (b.classList.contains('tier1') && s.tier < 1) || (b.classList.contains('tier2') && s.tier < 2));
+    const cost = t === 'deepen' ? s.costs.deepen : s.costs[t];
+    b.classList.toggle('short', !!cost && !canAfford(s, cost));
   }
+}
+
+function updatePartnerWindow(s) {
+  const board = boardRole(s);
+  const miniRole = board === 'bloom' ? 'burrow' : 'bloom';
+  $('partnerWindow').classList.remove('hidden');
+  $('partnerLabel').textContent = s.winter && myRole === 'bloom'
+    ? 'Your meadow, asleep'
+    : `${ROLE_NAME[other(myRole)]}'s ${miniRole === 'bloom' ? 'meadow' : 'nest'}${s.roles && s.roles[other(myRole)] === 'bot' ? ' (bot)' : ''}`;
+  const want = miniRole === 'bloom' ? { w: 1000, h: 620 } : { w: 520, h: 720 };
+  if (miniCanvas.width !== want.w || miniCanvas.height !== want.h) { miniCanvas.width = want.w; miniCanvas.height = want.h; }
+  $('partnerWindow').dataset.board = miniRole;
+}
+
+function showToast(msg, bad) {
+  const box = $('toasts');
+  while (box.children.length >= 3) box.firstChild.remove();
+  const el = document.createElement('div');
+  el.className = 'toast' + (bad ? ' bad' : '');
+  el.textContent = msg;
+  box.appendChild(el);
+  if (bad) snd.softBad();
+  setTimeout(() => el.remove(), bad ? 5200 : 4200);
 }
 
 function showToasts(toasts) {
@@ -471,57 +607,58 @@ function showToasts(toasts) {
     if (seenToasts.has(item.id)) continue;
     seenToasts.add(item.id);
     if (item.role !== 'all' && item.role !== myRole) continue;
-    const box = $('toasts');
-    while (box.children.length >= 3) box.firstChild.remove();
-    const el = document.createElement('div');
-    el.className = 'toast' + (item.bad ? ' bad' : '');
-    el.textContent = item.msg;
-    box.appendChild(el);
-    if (item.bad) snd.softBad();
-    setTimeout(() => el.remove(), item.bad ? 5200 : 3900);
+    if (curr && lastHands < 0) continue;       // don't replay history on join
+    showToast(item.msg, item.bad);
   }
 }
 
 function showPostcard(pc) {
-  lastPostcard = pc.id;
   const el = $('postcard');
-  el.innerHTML = `<h2>Year ${pc.year} in the burrow</h2>` +
-    `<p class="pc-tier">${pc.tier || ''}</p>` +
-    `<p><b>${pc.antsFrom} → ${pc.antsTo}</b> ants · ${pc.harvests} garden harvests</p>` +
-    `<p>${pc.rooms || 0} new rooms · ${pc.planted} flowers planted</p>` +
-    `<p class="pc-score">✦ ${pc.score}</p>`;
+  el.innerHTML = `<h2>Year ${pc.year} together</h2>`
+    + `<p class="pc-tier">${pc.verdict}</p>`
+    + '<canvas id="pcMap" width="360" height="150"></canvas>'
+    + `<p><b>${pc.handsFrom} → ${pc.handsTo}</b> hands · ${pc.births} born · ${pc.harvests} harvests</p>`
+    + `<p>${pc.sown} patches sown · ${pc.enriched} enriched · ${pc.rooms} rooms dug</p>`
+    + (pc.landmarks.length ? `<p class="pc-land">${pc.landmarks.join(' · ')}</p>` : '')
+    + '<button id="pcClose" class="soft-button">Keep it on the shelf</button>';
   el.classList.remove('hidden');
+  drawPostcardMap($('pcMap'), pc);
+  $('pcClose').onclick = () => el.classList.add('hidden');
   snd.birth();
-  setTimeout(() => el.classList.add('hidden'), 5700);
+  confetti(90);
+}
+
+function drawPostcardMap(cv, pc) {
+  const c = cv.getContext('2d');
+  c.fillStyle = '#b8cf97'; c.fillRect(0, 0, 230, 150);
+  c.fillStyle = '#7e5b43'; c.fillRect(230, 0, 130, 150);
+  for (const p of pc.meadow) {
+    c.fillStyle = p.t === 'nectar' ? '#e8a9c0' : (p.t === 'leaf' ? '#5d7c4e' : '#c98a3a');
+    c.beginPath(); c.arc(p.x * 0.22, p.y * 0.22 + 6, 3 + p.r * 1.6, 0, Math.PI * 2); c.fill();
+  }
+  for (const r of pc.nest) {
+    c.fillStyle = r.k === 'garden' ? '#a4be75' : (r.k === 'nursery' ? '#e297b1' : '#dcb46c');
+    c.fillRect(240 + r.c * 11, 8 + r.r * 10, 9, 8);
+  }
 }
 
 function updatePrompt() {
-  if (!curr || !myRole || curr.waiting || curr.paused) {
+  if (!curr || !myRole || curr.waiting || curr.paused || !$('coach').classList.contains('hidden')) {
     $('canvasPrompt').classList.add('hidden');
     return;
   }
-  if (!$('coach').classList.contains('hidden')) {
-    $('canvasPrompt').classList.add('hidden');
-    return;
-  }
+  const s = curr;
   let message = '';
-  if (myRole === 'bloom') {
-    const tired = curr.sources.filter(src => src.active && (src.tier === 'thin' || src.tier === 'bare'));
-    const ready = curr.sources.filter(src => !src.active && src.tier === 'brimming');
-    if (seedTool === 'root') message = 'Choose an existing patch to root forever';
-    else if (seedTool === 'waystation') message = 'Place a waystation between patches — its ring drops off close to home';
-    else if (seedTool === 'hedge') message = 'Place a hedgerow — patches inside its ring rest back far faster';
-    else if (curr.route.used === 0) message = 'Tap a patch to commit one forager';
-    else if (tired.length && ready.length) {
-      message = tired.length > 1
-        ? `${tired.length} trails are running thin · ${ready.length} rested patches are brimming`
-        : 'A trail is running thin · move that forager to a brimming patch';
-    } else if (curr.route.used >= curr.route.cap) {
-      message = 'Tap any fresh patch · the tiredest forager will move there';
-    }
-  } else if (curr.room.used < curr.room.cap) {
-    message = `Place a ${tool} · neighbours make rooms faster`;
-  }
+  if (boardRole(s) !== myRole) message = 'Winter: the meadow sleeps. Your foragers keep the rooms company and speed them up.';
+  else if (myRole === 'bloom') {
+    if (tool === 'enrich') message = `Tap a patch to enrich it (${s.costs.enrich}🟤) — faster gathering, one more forager`;
+    else if (tool.startsWith('sow:')) message = `Tap an empty plot to sow ${tool === 'sow:leaf' ? 'leaves' : (tool === 'sow:resin' ? 'a pine' : 'flowers')} (${s.costs.sow}🟤) — soil decides its season`;
+    else if (tool === 'waystation' || tool === 'hedge') message = 'Tap open ground between patches — the ring shows what it covers';
+    else if (s.doorstep) message = 'Tap a patch to send a napping hand there · tap − to send one home';
+  } else if (tool === 'hands') {
+    if (s.doorstep) message = 'Tap a room to send in a tender · a second tender speeds it up by half';
+  } else if (tool === 'deepen') message = 'Tap a room to deepen it — two batches side by side';
+  else message = `Tap a glowing edge to dig a ${tool === 'honey' ? 'honey pot' : tool}`;
   $('canvasPrompt').textContent = message;
   $('canvasPrompt').classList.toggle('hidden', !message);
 }
@@ -531,72 +668,46 @@ let coachIndex = 0;
 let coachShownAt = 0;
 let coachVisible = false;
 let coachOff = false;
-try { coachOff = localStorage.getItem('bbSimpleCoach') === '1'; } catch (_) {}
+let coachSent = 0;
+try { coachOff = localStorage.getItem('bbCoach22') === '1'; } catch (_) { /* ignore */ }
 
 const coachSteps = {
   bloom: [
-    {
-      when: () => true,
-      done: s => s.route.used > 0,
-      text: '<b>Tap any flower or leaf patch.</b> One forager will keep walking that trail and carry its goods home.',
-    },
-    {
-      when: s => s.sources.some(src => src.active && src.tier !== 'brimming'),
-      done: s => s.sources.some(src => src.active && src.tier === 'thin'),
-      text: 'When a ring fades, <b>tap a fresh patch</b>. If every forager is busy, the tiredest trail swaps over automatically.',
-    },
-    {
-      when: s => s.seeds.ledge > 0,
-      done: s => s.stats.planted > 0,
-      text: 'A root-seed is a simple permanent boost. Tap <b>Root</b>, then choose a favourite patch.',
-    },
+    { done: () => coachSent > 0, text: '<b>Two hands are napping on the doorstep.</b> Tap a flower or leaf patch to send one out foraging.' },
+    { done: () => performance.now() - coachShownAt > 9000, text: 'The line at the top names <b>what is holding the colony back</b>, and whose move it is. When it says “the meadow’s move”, that’s you.' },
+    { done: s => s.stats.enriched + s.stats.sown > 0 || performance.now() - coachShownAt > 14000, text: 'Gardens below send up <b>🟤 compost</b>. Spend it to <b>Enrich</b> a patch or <b>Sow</b> an empty plot.' },
   ],
   burrow: [
-    {
-      when: () => true,
-      done: s => s.room.used > 2,
-      text: '<b>Choose Garden or Nursery, then tap a glowing space.</b> Ants dig it out right away.',
-    },
-    {
-      when: () => true,
-      done: () => performance.now() - coachShownAt > 7500,
-      text: '<b>Gardens turn 🍃 into 🍄. Nurseries turn 🍯 + 🍄 into new ants.</b> Put them beside each other for a small speed boost.',
-    },
+    { done: () => coachSent > 0, text: '<b>Rooms only work with a tender.</b> Tap a room to send a napping hand in — a second tender speeds it up.' },
+    { done: () => performance.now() - coachShownAt > 9000, text: 'The <b>dock crew</b> carries goods down and compost up. Add a hand when goods queue at the dock.' },
+    { done: s => s.room.used > 2 || performance.now() - coachShownAt > 14000, text: 'Pick <b>Garden</b> or <b>Nursery</b> and tap a glowing edge to dig. Gardens beside nurseries speed them up.' },
   ],
 };
 
 function endCoach() {
   coachOff = true;
   $('coach').classList.add('hidden');
-  try { localStorage.setItem('bbSimpleCoach', '1'); } catch (_) {}
+  try { localStorage.setItem('bbCoach22', '1'); } catch (_) { /* ignore */ }
 }
-
 $('coachSkip').onclick = endCoach;
 
 function coachTick(s) {
   if (coachOff || !myRole) return;
   const steps = coachSteps[myRole];
   if (coachIndex >= steps.length) { endCoach(); return; }
-  if (s.waiting || s.paused || s.gameOver) {
-    $('coach').classList.add('hidden');
-    coachVisible = false;
-    return;
-  }
+  if (s.waiting || s.paused) { $('coach').classList.add('hidden'); coachVisible = false; return; }
   const step = steps[coachIndex];
   if (!coachVisible) {
-    if (step.when(s)) {
-      $('coachText').innerHTML = step.text;
-      $('coach').classList.remove('hidden');
-      coachShownAt = performance.now();
-      coachVisible = true;
-    }
+    $('coachText').innerHTML = step.text;
+    $('coach').classList.remove('hidden');
+    coachShownAt = performance.now();
+    coachVisible = true;
     return;
   }
   if (step.done(s)) {
     coachIndex++;
     coachVisible = false;
     $('coach').classList.add('hidden');
-    snd.tend();
   }
 }
 
@@ -606,34 +717,36 @@ function viewportHeight() { return window.visualViewport ? window.visualViewport
 
 function barsHeight() {
   let height = 0;
-  for (const id of ['topbar', myRole ? myRole + 'Bar' : null, 'supplyBar', 'wishBar']) {
+  for (const id of ['topbar', 'sharedBar', 'giftBar', myRole ? myRole + 'Bar' : null]) {
     if (!id) continue;
     const el = $(id);
     if (el && !el.classList.contains('hidden')) height += el.offsetHeight;
   }
-  return height;
+  return height + 14;
 }
 
 function layoutCanvas() {
   portrait = window.innerHeight > window.innerWidth;
   if (!myRole) return;
-  const wanted = myRole === 'bloom'
+  const board = boardRole(curr);
+  mainBoard = board;
+  const wanted = board === 'bloom'
     ? (portrait ? { w: 620, h: 1000 } : { w: 1000, h: 620 })
-    : { w: 520, h: 720 };
-  if (canvas.width !== wanted.w || canvas.height !== wanted.h) {
-    canvas.width = wanted.w;
-    canvas.height = wanted.h;
+    : (portrait ? { w: 520, h: 720 } : { w: 780, h: 640 });
+  if (mainCanvas.width !== wanted.w || mainCanvas.height !== wanted.h) {
+    mainCanvas.width = wanted.w;
+    mainCanvas.height = wanted.h;
   }
   fitCanvas();
 }
 
 function fitCanvas() {
   if (!myRole) return;
-  const availableWidth = Math.min(viewportWidth(), 1100);
+  const availableWidth = Math.min(viewportWidth() - 12, 1100);
   const availableHeight = Math.max(180, viewportHeight() - barsHeight());
-  const scale = Math.min(availableWidth / canvas.width, availableHeight / canvas.height);
-  canvas.style.width = `${Math.floor(canvas.width * scale)}px`;
-  canvas.style.height = `${Math.floor(canvas.height * scale)}px`;
+  const scale = Math.min(availableWidth / mainCanvas.width, availableHeight / mainCanvas.height);
+  mainCanvas.style.width = `${Math.floor(mainCanvas.width * scale)}px`;
+  mainCanvas.style.height = `${Math.floor(mainCanvas.height * scale)}px`;
 }
 
 window.addEventListener('resize', layoutCanvas);
@@ -645,131 +758,179 @@ setInterval(() => {
   if (height !== lastBarsH) { lastBarsH = height; fitCanvas(); }
 }, 400);
 
-function rotateBloom() { return portrait && myRole === 'bloom'; }
+function rotateBloom() { return portrait && !drawingMini && drawingBoard === 'bloom'; }
 function P(x, y) { return rotateBloom() ? { x: 620 - y, y: x } : { x, y }; }
 function inverseWorld(x, y) { return rotateBloom() ? { x: y, y: 620 - x } : { x, y }; }
 
 function canvasXY(event) {
-  const rect = canvas.getBoundingClientRect();
+  const rect = mainCanvas.getBoundingClientRect();
   return {
-    x: (event.clientX - rect.left) * canvas.width / rect.width,
-    y: (event.clientY - rect.top) * canvas.height / rect.height,
+    x: (event.clientX - rect.left) * mainCanvas.width / rect.width,
+    y: (event.clientY - rect.top) * mainCanvas.height / rect.height,
   };
 }
 
-function worldXY(event) {
-  const q = canvasXY(event);
-  return inverseWorld(q.x, q.y);
-}
-
 // ---------- interactions ----------
-function nearestSource(s, x, y, distance = 34) {
-  let best = null;
-  let bestDistance = distance;
-  for (const source of s.sources) {
-    const d = Math.hypot(source.x - x, source.y - y);
-    if (d < bestDistance) { best = source; bestDistance = d; }
+function badgeHit(s, q) {
+  // The − badge sits up and to the right of each patch.
+  for (const src of s.sources) {
+    if (!src.crew) continue;
+    const p = P(src.x, src.y);
+    if (Math.hypot(q.x - (p.x + 57), q.y - (p.y - 24)) < 13) return src;
+  }
+  return null;
+}
+function sourceHit(s, q) {
+  let best = null, bd = 34;
+  for (const src of s.sources) {
+    const p = P(src.x, src.y);
+    const d = Math.hypot(q.x - p.x, q.y - p.y);
+    if (d < bd) { best = src; bd = d; }
+  }
+  return best;
+}
+function plotHit(s, q) {
+  let best = null, bd = 34;
+  for (const plot of s.plots) {
+    if (plot.taken) continue;
+    const p = P(plot.x, plot.y);
+    const d = Math.hypot(q.x - p.x, q.y - p.y);
+    if (d < bd) { best = plot; bd = d; }
   }
   return best;
 }
 
-canvas.addEventListener('pointermove', event => {
+mainCanvas.addEventListener('pointermove', event => {
   if (!curr || !myRole) return;
-  if (myRole === 'bloom') {
-    hoverWorld = worldXY(event);
+  const q = canvasXY(event);
+  hoverScreen = q;
+  if (boardRole(curr) === 'bloom') {
+    drawingBoard = 'bloom';
+    hoverWorld = inverseWorld(q.x, q.y);
   } else {
-    const q = canvasXY(event);
-    const geo = burrowGeom(curr);
-    hoverCell = {
-      c: Math.floor((q.x - geo.ox) / geo.cell),
-      r: Math.floor((q.y - geo.oy) / geo.cell),
-    };
+    const geo = burrowGeom(curr, mainCanvas);
+    hoverCell = { c: Math.floor((q.x - geo.ox) / geo.cell), r: Math.floor((q.y - geo.oy) / geo.cell) };
   }
 });
-
-canvas.addEventListener('pointerleave', () => {
-  hoverWorld = null;
-  hoverCell = null;
-});
-
-canvas.addEventListener('pointerup', event => {
+mainCanvas.addEventListener('pointerleave', () => { hoverWorld = null; hoverCell = null; hoverScreen = null; });
+mainCanvas.addEventListener('pointerup', event => {
   if (!curr || !myRole || curr.waiting || curr.paused) return;
   event.preventDefault();
+  if (boardRole(curr) !== myRole) {
+    floatText(canvasXY(event).x, canvasXY(event).y - 12, 'winter — the meadow rests');
+    return;
+  }
   if (myRole === 'bloom') handleBloomTap(event);
   else handleBurrowTap(event);
 });
-
-canvas.addEventListener('contextmenu', event => event.preventDefault());
+mainCanvas.addEventListener('contextmenu', event => event.preventDefault());
 
 function handleBloomTap(event) {
-  const world = worldXY(event);
-  const screen = canvasXY(event);
-  const source = nearestSource(curr, world.x, world.y, 38);
+  drawingBoard = 'bloom';
+  const q = canvasXY(event);
+  const world = inverseWorld(q.x, q.y);
+  const s = curr;
 
-  // Works are placed on open ground between the patches, so they take the tap
-  // wherever it lands rather than snapping to the nearest patch.
-  if (seedTool === 'waystation' || seedTool === 'hedge') {
-    cmd({ type: 'work', kind: seedTool, x: Math.round(world.x), y: Math.round(world.y) });
-    puff(screen.x, screen.y, seedTool === 'hedge' ? '#7d9a63' : '#c9a06a', 13);
-    snd.plant();
-    setSeedTool(null);
+  if (tool === 'waystation' || tool === 'hedge') {
+    cmd({ type: 'work', kind: tool, x: Math.round(world.x), y: Math.round(world.y) });
+    puff(q.x, q.y, tool === 'hedge' ? '#7d9a63' : '#c9a06a', 13);
+    snd.grow();
+    resetTool();
     return;
   }
-
-  if (seedTool === 'root') {
-    if (!source || source.pl) {
-      if (source && source.pl) floatText(screen.x, screen.y - 15, 'already rooted');
-      else floatText(screen.x, screen.y - 15, 'choose a patch');
-      snd.tap();
+  if (tool.startsWith('sow:')) {
+    const plot = plotHit(s, q);
+    if (!plot) { floatText(q.x, q.y - 15, 'choose an empty plot'); snd.tap(); return; }
+    cmd({ type: 'sow', plot: plot.i, good: tool.slice(4) });
+    puff(q.x, q.y, '#9fbd77', 14);
+    floatText(q.x, q.y - 18, 'sown');
+    snd.grow();
+    resetTool();
+    return;
+  }
+  if (tool === 'enrich') {
+    const src = sourceHit(s, q);
+    if (!src) { floatText(q.x, q.y - 15, 'choose a patch'); snd.tap(); return; }
+    if (src.rich >= 3) { floatText(q.x, q.y - 15, 'already as rich as it gets'); return; }
+    cmd({ type: 'enrich', id: src.id });
+    puff(q.x, q.y, '#e1c367', 14);
+    floatText(q.x, q.y - 18, 'richer');
+    snd.grow();
+    resetTool();
+    return;
+  }
+  const badge = badgeHit(s, q);
+  if (badge) {
+    cmd({ type: 'recall', target: { kind: 'patch', id: badge.id } });
+    floatText(q.x, q.y - 18, 'forager heads home');
+    snd.home();
+    return;
+  }
+  const src = sourceHit(s, q);
+  if (src) {
+    if (src.crew >= src.slots) {
+      cmd({ type: 'recall', target: { kind: 'patch', id: src.id } });
+      floatText(q.x, q.y - 18, 'full — one heads home');
+      snd.home();
       return;
     }
-    cmd({ type: 'plant', id: source.id });
-    puff(screen.x, screen.y, '#e1c367', 13);
-    floatText(screen.x, screen.y - 15, 'deep roots');
-    snd.plant();
-    setSeedTool(null);
+    cmd({ type: 'send', target: { kind: 'patch', id: src.id } });
+    coachSent++;
+    puff(q.x, q.y, '#e4c968', 9);
+    floatText(q.x, q.y - 20, s.doorstep ? 'a hand heads out' : 'moved from a quieter patch');
+    snd.send();
     return;
   }
-  if (!source) return;
-  const swapping = !source.active && curr.route.used >= curr.route.cap;
-  cmd({ type: 'route', id: source.id });
-  puff(screen.x, screen.y, source.active ? '#978b76' : '#e4c968', 9);
-  floatText(screen.x, screen.y - 20, source.active
-    ? 'forager home'
-    : (swapping ? 'forager rerouted' : 'forager committed'));
-  snd.trail();
+  const plot = plotHit(s, q);
+  if (plot) floatText(q.x, q.y - 15, `empty ${plot.soil} plot — choose Sow`);
 }
 
 function handleBurrowTap(event) {
   const q = canvasXY(event);
-  const geo = burrowGeom(curr);
+  const s = curr;
+  const geo = burrowGeom(s, mainCanvas);
   const c = Math.floor((q.x - geo.ox) / geo.cell);
   const r = Math.floor((q.y - geo.oy) / geo.cell);
-  if (c < 0 || r < 0 || c >= curr.gridDim.cols || r >= curr.gridDim.rows) return;
-  const room = curr.rooms.find(item => item.c === c && item.r === r);
-  if (room) {
-    if (room.kind === 'larder') {
-      floatText(q.x, q.y - 14, `storage +6🍯 +6🍃 +3🍄`);
-      snd.tap();
-      return;
-    }
-    const waiting = room.waiting === 'leaf' ? 'waiting for 🍃'
-      : (room.waiting === 'nectar' ? 'waiting for 🍯'
-        : (room.waiting === 'fungus' ? 'waiting for 🍄'
-          : (room.waiting === 'space' ? 'pantry full'
-            : (room.waiting === 'reserved' ? 'nurseries reserving' : null))));
-    const note = waiting || `${room.focused ? 'focused' : 'soft hum'} · ${room.pace}×`;
-    floatText(q.x, q.y - 14, note);
-    snd.tap();
+  // Above ground, by the entrance: the dock.
+  if (q.y < geo.oy + geo.cell && c <= 1) {
+    if (tool === 'hands') { cmd({ type: 'send', target: { kind: 'dock' } }); coachSent++; floatText(q.x, q.y, 'a hand for the dock'); snd.send(); }
     return;
   }
-  cmd({ type: 'room', kind: tool, c, r });
-  puff(q.x, q.y, tool === 'garden' ? '#9aac70' : (tool === 'nursery' ? '#d69aae' : '#c9a567'), 8);
-  floatText(q.x, q.y - 12, tool === 'garden' ? '🍄 garden' : (tool === 'nursery' ? '♡ nursery' : '▣ larder'));
-  snd.tap();
+  if (c < 0 || r < 0 || c >= s.gridDim.cols || r >= s.gridDim.rows) return;
+  const room = s.rooms.find(item => item.c === c && item.r === r);
+
+  if (['garden', 'nursery', 'honey'].includes(tool)) {
+    if (room) { floatText(q.x, q.y - 14, 'choose a glowing edge'); return; }
+    cmd({ type: 'room', kind: tool, c, r });
+    puff(q.x, q.y, tool === 'garden' ? '#a4be75' : (tool === 'nursery' ? '#e297b1' : '#dcb46c'), 12);
+    snd.grow();
+    resetTool();
+    return;
+  }
+  if (tool === 'deepen') {
+    if (!room) return;
+    cmd({ type: 'deepen', c, r });
+    puff(q.x, q.y, '#e7c98a', 12);
+    snd.grow();
+    resetTool();
+    return;
+  }
+  if (!room) return;
+  const { x, y, size } = cellRect(geo, c, r);
+  const onBadge = room.tenders > 0 && Math.hypot(q.x - (x + size - 10), q.y - (y + 10)) < 11;
+  if (onBadge || room.tenders >= room.cap) {
+    cmd({ type: 'recall', target: { kind: 'room', c, r } });
+    floatText(q.x, q.y - 14, 'tender to the doorstep');
+    snd.home();
+    return;
+  }
+  cmd({ type: 'send', target: { kind: 'room', c, r } });
+  coachSent++;
+  floatText(q.x, q.y - 14, room.tenders ? 'a second tender' : 'a tender heads in');
+  snd.send();
 }
 
-// ---------- animation & particles ----------
+// ---------- feedback particles ----------
 let particles = [];
 let floating = [];
 let banner = null;
@@ -779,75 +940,45 @@ function puff(x, y, color, count = 10) {
   for (let i = 0; i < count; i++) {
     const angle = Math.random() * Math.PI * 2;
     const speed = 25 + Math.random() * 65;
-    particles.push({
-      x, y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed - 25,
-      life: .55 + Math.random() * .65,
-      color,
-      size: 2 + Math.random() * 2.5,
-    });
+    particles.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 25, life: .55 + Math.random() * .65, color, size: 2 + Math.random() * 2.5 });
   }
 }
-
 function confetti(count = 50) {
   const colors = ['#e5c45e', '#dc9fb4', '#83a56f', '#90749b', '#f3eee0'];
   for (let i = 0; i < count; i++) {
-    particles.push({
-      x: Math.random() * canvas.width,
-      y: -10 - Math.random() * 45,
-      vx: (Math.random() - .5) * 45,
-      vy: 65 + Math.random() * 100,
-      life: 1.5 + Math.random() * 1.7,
-      color: colors[i % colors.length],
-      size: 2 + Math.random() * 3,
-    });
+    particles.push({ x: Math.random() * mainCanvas.width, y: -10 - Math.random() * 45, vx: (Math.random() - .5) * 45, vy: 65 + Math.random() * 100, life: 1.5 + Math.random() * 1.7, color: colors[i % colors.length], size: 2 + Math.random() * 3 });
   }
 }
-
-function floatText(x, y, text, color = '#fffdf3') {
-  floating.push({ x, y, text, color, life: 1.35 });
-}
-
+function floatText(x, y, text, color = '#fffdf3') { floating.push({ x, y, text, color, life: 1.35 }); }
 function showBanner(text, life = 2.7) { banner = { text, life, maxLife: life }; }
 
 function drawFeedback(dt) {
   for (const p of particles) {
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    p.vy += 70 * dt;
-    p.life -= dt;
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 70 * dt; p.life -= dt;
     ctx.globalAlpha = clamp01(p.life);
     ctx.fillStyle = p.color;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
   }
   particles = particles.filter(p => p.life > 0);
-
   ctx.textAlign = 'center';
   for (const f of floating) {
-    f.y -= 24 * dt;
-    f.life -= dt;
+    f.y -= 24 * dt; f.life -= dt;
     ctx.globalAlpha = clamp01(f.life);
     ctx.font = '700 13px system-ui, sans-serif';
-    ctx.strokeStyle = 'rgba(38, 43, 34, .72)';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(38, 43, 34, .72)'; ctx.lineWidth = 4;
     ctx.strokeText(f.text, f.x, f.y);
     ctx.fillStyle = f.color;
     ctx.fillText(f.text, f.x, f.y);
   }
   floating = floating.filter(f => f.life > 0);
-
   if (banner) {
     banner.life -= dt;
     const fade = Math.min(1, banner.life, (banner.maxLife - banner.life) * 3 + .2);
     ctx.globalAlpha = clamp01(fade);
-    ctx.font = `${canvas.width < 650 ? 20 : 25}px Georgia, serif`;
-    const bannerWidth = Math.min(canvas.width - 30, ctx.measureText(banner.text).width + 34);
-    ctx.fillStyle = 'rgba(45, 61, 48, .78)';
-    roundRect(canvas.width / 2 - bannerWidth / 2, canvas.height * .2 - 25, bannerWidth, 38, 19);
-    ctx.fill();
+    ctx.font = `${canvas.width < 650 ? 19 : 24}px Georgia, serif`;
+    const w = Math.min(canvas.width - 30, ctx.measureText(banner.text).width + 34);
+    ctx.fillStyle = 'rgba(45, 61, 48, .8)';
+    roundRect(canvas.width / 2 - w / 2, canvas.height * .2 - 25, w, 38, 19); ctx.fill();
     ctx.fillStyle = '#fffbed';
     ctx.fillText(banner.text, canvas.width / 2, canvas.height * .2);
     if (banner.life <= 0) banner = null;
@@ -859,19 +990,27 @@ function clamp01(v) { return Math.max(0, Math.min(1, v)); }
 
 function interpolatedState() {
   if (!curr) return null;
-  if (!prev || prev.ants.length !== curr.ants.length) return curr;
+  if (!prev) return curr;
   const span = Math.max(1, currAt - prevAt);
   const t = Math.min(1, (performance.now() - currAt) / span);
+  const old = new Map(prev.ants.map(a => [a.i, a]));
   return {
     ...curr,
-    ants: curr.ants.map((ant, i) => {
-      const old = prev.ants[i];
-      if (!old || old.s !== ant.s) return ant;
-      return { ...ant, x: old.x + (ant.x - old.x) * t, y: old.y + (ant.y - old.y) * t };
+    ants: curr.ants.map(ant => {
+      const o = old.get(ant.i);
+      if (!o || o.s !== ant.s) return ant;
+      return { ...ant, x: o.x + (ant.x - o.x) * t, y: o.y + (ant.y - o.y) * t };
     }),
   };
 }
 
+function drawBoard(board, s, now) {
+  drawingBoard = board;
+  if (board === 'bloom') drawBloom(s, now);
+  else drawBurrow(s, now);
+}
+
+let miniAt = 0;
 function frame() {
   requestAnimationFrame(frame);
   const now = performance.now();
@@ -880,97 +1019,71 @@ function frame() {
   ambientHum(now);
   const state = interpolatedState();
   if (!state || !myRole) return;
+  const board = boardRole(state);
+  if (board !== mainBoard) layoutCanvas();
+  canvas = mainCanvas; ctx = mainCtx; drawingMini = false;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  if (myRole === 'bloom') drawBloom(state, now);
-  else drawBurrow(state, now);
+  drawBoard(board, state, now);
   drawFeedback(dt);
+
+  // The partner's half, a little slower to save the battery.
+  if (now - miniAt > 90) {
+    miniAt = now;
+    canvas = miniCanvas; ctx = miniCtx; drawingMini = true;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawBoard(board === 'bloom' ? 'burrow' : 'bloom', state, now);
+    canvas = mainCanvas; ctx = mainCtx; drawingMini = false;
+  }
 }
 requestAnimationFrame(frame);
 
 // ---------- Bloom rendering ----------
 const DOCK = { x: 975, y: 310 };
+const SOIL_ICON = { sunny: '☀', damp: '☂', sheltered: '❧' };
+const SOIL_COLOR = { sunny: 'rgba(240,214,128,', damp: 'rgba(150,190,205,', sheltered: 'rgba(130,150,96,' };
 
 function drawBloom(s, now) {
   const seasonName = s.seasons[s.seasonIdx].name;
   drawMeadowGround(seasonName, now);
   drawMeadowMotes(seasonName, now);
-
+  drawLandmarks(s, 'meadow');
   drawWorks(s, now);
-
-  for (const edge of s.edges) {
-    const source = s.sources.find(item => item.id === edge.b);
-    if (source) drawScentTrail(source, edge, seasonName, now);
-  }
-
-  if (seedTool === 'root') drawPlantingGuide(s, now);
-  if (seedTool === 'waystation' || seedTool === 'hedge') drawWorkGuide(s, now);
-
-  const wanted = s.need;
-  for (const source of s.sources) {
-    const sourceGood = source.type === 'leaf' ? 'leaves' : 'nectar';
-    drawSource(source, sourceGood === wanted, now);
-  }
+  for (const src of s.sources) if (src.crew > 0) drawScentTrail(s, src, seasonName, now);
+  if (!drawingMini && (tool === 'waystation' || tool === 'hedge')) drawWorkGuide(s, now);
+  for (const plot of s.plots) if (!plot.taken) drawPlot(plot, now);
+  for (const src of s.sources) drawSource(s, src, now);
   drawMeadowDock(s, seasonName, now);
   drawOutsideAnts(s);
-  if (s.raining) drawRain(now);
+  if (s.raining) drawRain();
 }
 
 function drawMeadowGround(seasonName, now) {
   const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-  if (seasonName === 'Winter') {
-    grad.addColorStop(0, '#d8e2dc');
-    grad.addColorStop(1, '#bdcdbf');
-  } else if (seasonName === 'Autumn') {
-    grad.addColorStop(0, '#aab87a');
-    grad.addColorStop(1, '#899d68');
-  } else {
+  if (seasonName === 'Winter') { grad.addColorStop(0, '#d8e2dc'); grad.addColorStop(1, '#bdcdbf'); }
+  else if (seasonName === 'Autumn') { grad.addColorStop(0, '#aab87a'); grad.addColorStop(1, '#899d68'); }
+  else {
     grad.addColorStop(0, seasonName === 'Summer' ? '#aac57c' : '#a9c78b');
     grad.addColorStop(1, seasonName === 'Summer' ? '#89ae68' : '#8db175');
   }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  // Broad, quiet meadow shapes give the eye somewhere to rest.
   for (let i = 0; i < 18; i++) {
-    const world = {
-      x: 35 + (i * 173) % 900,
-      y: 25 + (i * 109) % 550,
-    };
-    const q = P(world.x, world.y);
-    const radius = 32 + (i % 5) * 12;
-    ctx.fillStyle = seasonName === 'Winter'
-      ? 'rgba(255,255,255,.12)'
-      : (i % 2 ? 'rgba(57,103,57,.045)' : 'rgba(255,250,205,.045)');
-    ctx.beginPath();
-    ctx.arc(q.x, q.y, radius, 0, Math.PI * 2);
-    ctx.fill();
+    const q = P(35 + (i * 173) % 900, 25 + (i * 109) % 550);
+    ctx.fillStyle = seasonName === 'Winter' ? 'rgba(255,255,255,.12)' : (i % 2 ? 'rgba(57,103,57,.045)' : 'rgba(255,250,205,.045)');
+    ctx.beginPath(); ctx.arc(q.x, q.y, 32 + (i % 5) * 12, 0, Math.PI * 2); ctx.fill();
   }
-
-  // Tiny grass strokes are deterministic, so the meadow feels textured but
-  // never flickers between frames.
+  if (drawingMini) return;
   ctx.lineWidth = 1;
   for (let i = 0; i < 125; i++) {
-    const w = { x: 18 + (i * 83) % 930, y: 15 + (i * 137) % 585 };
-    const q = P(w.x, w.y);
+    const q = P(18 + (i * 83) % 930, 15 + (i * 137) % 585);
     const sway = Math.sin(now / 1250 + i) * 1.5;
     ctx.strokeStyle = seasonName === 'Winter' ? 'rgba(92,115,98,.16)' : 'rgba(49,92,48,.18)';
-    ctx.beginPath();
-    ctx.moveTo(q.x, q.y + 3);
-    ctx.quadraticCurveTo(q.x + sway, q.y, q.x + sway * 1.4, q.y - 5);
-    ctx.stroke();
-  }
-
-  if (seasonName === 'Autumn') {
-    ctx.fillStyle = 'rgba(178, 104, 54, .08)';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-  }
-  if (seasonName === 'Winter') {
-    ctx.fillStyle = 'rgba(238, 245, 246, .28)';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.beginPath(); ctx.moveTo(q.x, q.y + 3); ctx.quadraticCurveTo(q.x + sway, q.y, q.x + sway * 1.4, q.y - 5); ctx.stroke();
   }
 }
 
 function drawMeadowMotes(seasonName, now) {
+  if (drawingMini) return;
   if (seasonName === 'Winter') {
     ctx.fillStyle = 'rgba(255,255,255,.55)';
     for (let i = 0; i < 24; i++) {
@@ -983,170 +1096,125 @@ function drawMeadowMotes(seasonName, now) {
   for (let i = 0; i < 12; i++) {
     const x = (i * 197 + Math.sin(now / 1700 + i) * 25 + canvas.width) % canvas.width;
     const y = (i * 113 + Math.cos(now / 1450 + i * .7) * 18 + canvas.height) % canvas.height;
-    const alpha = .18 + .18 * (1 + Math.sin(now / 500 + i)) / 2;
-    ctx.fillStyle = `rgba(250,226,130,${alpha})`;
+    ctx.fillStyle = `rgba(250,226,130,${.18 + .18 * (1 + Math.sin(now / 500 + i)) / 2})`;
     ctx.beginPath(); ctx.arc(x, y, 1.6, 0, Math.PI * 2); ctx.fill();
   }
 }
 
-function trailCurve(source) {
-  const a = P(DOCK.x, DOCK.y);
+function trailCurve(from, source) {
+  const a = P(from.x, from.y);
   const b = P(source.x, source.y);
   const dx = b.x - a.x, dy = b.y - a.y;
   const length = Math.hypot(dx, dy) || 1;
   const bend = Math.min(45, length * .1) * (source.id % 2 ? 1 : -1);
-  return {
-    a, b,
-    cx: (a.x + b.x) / 2 - dy / length * bend,
-    cy: (a.y + b.y) / 2 + dx / length * bend,
-  };
+  return { a, b, cx: (a.x + b.x) / 2 - dy / length * bend, cy: (a.y + b.y) / 2 + dx / length * bend };
 }
-
 function pathCurve(curve) {
   ctx.beginPath();
   ctx.moveTo(curve.a.x, curve.a.y);
   ctx.quadraticCurveTo(curve.cx, curve.cy, curve.b.x, curve.b.y);
 }
-
-function drawScentTrail(source, edge, seasonName, now) {
-  const curve = trailCurve(source);
-  const activity = Math.min(1, edge.traffic || 0);
+function drawScentTrail(s, source, seasonName, now) {
+  const station = s.works.find(w => w.kind === 'waystation' && Math.hypot(w.x - source.x, w.y - source.y) <= w.r);
+  const curve = trailCurve(station || DOCK, source);
   ctx.lineCap = 'round';
-  ctx.strokeStyle = seasonName === 'Winter' ? 'rgba(103,89,116,.34)' : `rgba(102,72,118,${.5 + activity * .25})`;
-  ctx.lineWidth = 5 + activity * 2;
-  pathCurve(curve);
-  ctx.stroke();
-
+  ctx.strokeStyle = seasonName === 'Winter' ? 'rgba(103,89,116,.3)' : `rgba(102,72,118,${.42 + source.crew * .08})`;
+  ctx.lineWidth = 3 + source.crew * 1.6;
+  pathCurve(curve); ctx.stroke();
+  if (drawingMini) return;
   ctx.save();
   ctx.setLineDash([2.5, 13]);
   ctx.lineDashOffset = -now / 42;
-  ctx.strokeStyle = seasonName === 'Winter' ? 'rgba(255,255,255,.38)' : 'rgba(250,238,207,.75)';
+  ctx.strokeStyle = 'rgba(250,238,207,.75)';
   ctx.lineWidth = 2.1;
-  pathCurve(curve);
-  ctx.stroke();
+  pathCurve(curve); ctx.stroke();
   ctx.restore();
 }
 
-// Meadow works are Bloom's build: a ring showing exactly which patches they
-// touch, so placement is judged by eye before the seed is spent.
+function drawPlot(plot, now) {
+  const q = P(plot.x, plot.y);
+  const sowing = !drawingMini && tool.startsWith('sow:');
+  const pulse = .5 + .5 * Math.sin(now / 300 + plot.i);
+  ctx.fillStyle = SOIL_COLOR[plot.soil] + (sowing ? .32 + pulse * .15 : .18) + ')';
+  ctx.beginPath(); ctx.ellipse(q.x, q.y, 24, 17, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = sowing ? 'rgba(255,250,214,.9)' : 'rgba(80,70,50,.25)';
+  ctx.lineWidth = sowing ? 2.2 : 1.3;
+  ctx.setLineDash([4, 5]);
+  ctx.beginPath(); ctx.ellipse(q.x, q.y, 24, 17, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = plot.favored ? '#fff3a7' : 'rgba(70,72,55,.55)';
+  ctx.font = '700 13px system-ui, sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(SOIL_ICON[plot.soil], q.x, q.y + 5);
+  if (!drawingMini && hoverWorld && Math.hypot(plot.x - hoverWorld.x, plot.y - hoverWorld.y) < 34) {
+    drawSourceBadge(q.x, q.y + 30, `${plot.soil} plot${plot.favored ? ' · favoured now' : ''}`, true);
+  }
+}
+
 function drawWorks(s, now) {
   for (const work of s.works || []) {
     const q = P(work.x, work.y);
-    const ring = P(work.x + work.r, work.y);
-    const radius = Math.abs(ring.x - q.x);
     const hedge = work.kind === 'hedge';
-
     ctx.fillStyle = hedge ? 'rgba(112,148,88,.07)' : 'rgba(198,158,102,.07)';
-    ctx.beginPath(); ctx.arc(q.x, q.y, radius, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(q.x, q.y, work.r, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = hedge ? 'rgba(120,158,94,.34)' : 'rgba(198,158,102,.36)';
-    ctx.lineWidth = 1.6;
-    ctx.setLineDash([5, 7]);
-    ctx.beginPath(); ctx.arc(q.x, q.y, radius, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 1.6; ctx.setLineDash([5, 7]);
+    ctx.beginPath(); ctx.arc(q.x, q.y, work.r, 0, Math.PI * 2); ctx.stroke();
     ctx.setLineDash([]);
-
-    if (hedge) drawHedgeMark(q.x, q.y);
-    else drawWaystationMark(q.x, q.y, work, now);
+    if (hedge) drawHedgeMark(q.x, q.y); else drawWaystationMark(q.x, q.y, work, now);
   }
 }
-
 function drawHedgeMark(x, y) {
   for (let i = 0; i < 5; i++) {
-    const ox = (i - 2) * 9;
     ctx.fillStyle = ['#4f6f42', '#5f8250', '#6d8f59'][i % 3];
-    ctx.beginPath();
-    ctx.ellipse(x + ox, y + Math.abs(i - 2) * 1.5, 6, 9 - Math.abs(i - 2), 0, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x + (i - 2) * 9, y + Math.abs(i - 2) * 1.5, 6, 9 - Math.abs(i - 2), 0, 0, Math.PI * 2); ctx.fill();
   }
-  ctx.strokeStyle = 'rgba(58,74,44,.4)'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(x - 22, y + 9); ctx.lineTo(x + 22, y + 9); ctx.stroke();
 }
-
 function drawWaystationMark(x, y, work, now) {
-  ctx.fillStyle = 'rgba(67,45,31,.2)';
-  ctx.beginPath(); ctx.ellipse(x + 1, y + 8, 16, 7, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#8a6547';
-  roundRect(x - 15, y - 9, 30, 17, 5); ctx.fill();
-  ctx.fillStyle = '#2f2118';
-  ctx.beginPath(); ctx.ellipse(x, y, 8, 6, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = `rgba(244,221,144,${.22 + .16 * Math.sin(now / 500)})`;
-  ctx.lineWidth = 1.6;
+  ctx.fillStyle = '#8a6547'; roundRect(x - 15, y - 9, 30, 17, 5); ctx.fill();
+  ctx.fillStyle = '#2f2118'; ctx.beginPath(); ctx.ellipse(x, y, 8, 6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = `rgba(244,221,144,${.22 + .16 * Math.sin(now / 500)})`; ctx.lineWidth = 1.6;
   ctx.beginPath(); ctx.arc(x, y, 20, 0, Math.PI * 2); ctx.stroke();
-  // Goods waiting for the shuttle, so a backed-up station is obvious.
   for (let i = 0; i < (work.cap || 0); i++) {
     const held = i < work.held;
     ctx.fillStyle = held ? '#e7c55c' : 'rgba(255,248,221,.16)';
-    ctx.beginPath(); ctx.arc(x - 16 + i * 4.6, y + 15, held ? 2.6 : 1.3, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x - 25 + i * 4.6, y + 15, held ? 2.6 : 1.3, 0, Math.PI * 2); ctx.fill();
   }
 }
-
 function drawWorkGuide(s, now) {
   if (!hoverWorld) return;
   const pulse = .5 + .5 * Math.sin(now / 260);
   const q = P(hoverWorld.x, hoverWorld.y);
-  const ring = P(hoverWorld.x + (s.workRadius || 190), hoverWorld.y);
-  const radius = Math.abs(ring.x - q.x);
-  const hedge = seedTool === 'hedge';
-  const covered = s.sources.filter(src =>
-    Math.hypot(src.x - hoverWorld.x, src.y - hoverWorld.y) <= (s.workRadius || 190));
-
-  ctx.fillStyle = hedge ? `rgba(112,148,88,${.05 + pulse * .06})` : `rgba(198,158,102,${.05 + pulse * .06})`;
+  const radius = s.workRadius || 190;
+  const covered = s.sources.filter(src => Math.hypot(src.x - hoverWorld.x, src.y - hoverWorld.y) <= radius);
+  ctx.fillStyle = `rgba(198,158,102,${.05 + pulse * .06})`;
   ctx.beginPath(); ctx.arc(q.x, q.y, radius, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = hedge ? 'rgba(126,168,96,.85)' : 'rgba(210,168,106,.85)';
-  ctx.lineWidth = 2;
-  ctx.setLineDash([6, 6]);
-  ctx.beginPath(); ctx.arc(q.x, q.y, radius, 0, Math.PI * 2); ctx.stroke();
-  ctx.setLineDash([]);
-
+  ctx.strokeStyle = 'rgba(210,168,106,.85)'; ctx.lineWidth = 2; ctx.setLineDash([6, 6]);
+  ctx.beginPath(); ctx.arc(q.x, q.y, radius, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
   for (const src of covered) {
     const p = P(src.x, src.y);
     ctx.strokeStyle = 'rgba(255,250,214,.9)'; ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.arc(p.x, p.y, 28, 0, Math.PI * 2); ctx.stroke();
   }
-  drawSourceBadge(q.x, q.y - 30,
-    covered.length ? `covers ${covered.length} ${covered.length === 1 ? 'patch' : 'patches'}` : 'covers nothing yet',
-    true);
+  drawSourceBadge(q.x, q.y - 30, covered.length ? `covers ${covered.length} patches` : 'covers nothing yet', true);
 }
 
-function drawPlantingGuide(s, now) {
-  const pulse = .5 + .5 * Math.sin(now / 260);
-  for (const source of s.sources) {
-    if (source.pl) continue;
-    const q = P(source.x, source.y);
-    const hovered = hoverWorld && Math.hypot(source.x - hoverWorld.x, source.y - hoverWorld.y) < 38;
-    ctx.fillStyle = `rgba(238,207,111,${.07 + pulse * .08})`;
-    ctx.beginPath(); ctx.arc(q.x, q.y, 30 + pulse * 3, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = hovered ? 'rgba(255,247,191,.95)' : 'rgba(239,214,128,.62)';
-    ctx.lineWidth = hovered ? 3 : 2;
-    ctx.setLineDash([4, 5]);
-    ctx.beginPath(); ctx.arc(q.x, q.y, 27 + pulse * 2, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
-  }
-}
-
-function drawSource(source, wanted, now) {
+function drawSource(s, source, now) {
   const q = P(source.x, source.y);
-  const hovered = hoverWorld && Math.hypot(source.x - hoverWorld.x, source.y - hoverWorld.y) < 38;
+  const hovered = !drawingMini && hoverWorld && Math.hypot(source.x - hoverWorld.x, source.y - hoverWorld.y) < 34;
   const pulse = .5 + .5 * Math.sin(now / 330 + source.id);
+  const askedFor = (askGlow[source.type === 'leaf' ? 'leaves' : source.type] || 0) > performance.now();
 
   if (source.favored) {
     ctx.fillStyle = `rgba(255,221,112,${.1 + pulse * .11})`;
-    ctx.beginPath(); ctx.arc(q.x, q.y, 34 + pulse * 3, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = `rgba(255,239,153,${.55 + pulse * .35})`;
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(q.x, q.y, 27 + pulse * 2, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(q.x, q.y, 36 + pulse * 3, 0, Math.PI * 2); ctx.fill();
   }
-
-  if (!source.active && wanted) {
-    ctx.strokeStyle = `rgba(255,247,205,${.28 + pulse * .32})`;
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(q.x, q.y, 25 + pulse * 3, 0, Math.PI * 2); ctx.stroke();
+  if (askedFor) {
+    ctx.strokeStyle = `rgba(255,247,205,${.4 + pulse * .45})`; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(q.x, q.y, 33 + pulse * 4, 0, Math.PI * 2); ctx.stroke();
   }
-  if (hovered || source.active) {
-    ctx.fillStyle = source.active ? 'rgba(77,103,71,.2)' : 'rgba(255,255,245,.2)';
-    ctx.beginPath(); ctx.arc(q.x, q.y, 24, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = source.active ? '#f8e7a4' : 'rgba(255,255,255,.75)';
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(q.x, q.y, 21 + (source.active ? pulse * 2 : 0), 0, Math.PI * 2); ctx.stroke();
+  if (!drawingMini && tool === 'enrich' && source.rich < 3) {
+    ctx.strokeStyle = `rgba(239,214,128,${.5 + pulse * .4})`; ctx.lineWidth = 2; ctx.setLineDash([4, 5]);
+    ctx.beginPath(); ctx.arc(q.x, q.y, 30, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
   }
 
   if (source.sprout > 0) {
@@ -1155,185 +1223,146 @@ function drawSource(source, wanted, now) {
     ctx.fillStyle = '#789866';
     ctx.beginPath(); ctx.ellipse(q.x - 5, q.y - 5, 6, 3, -.45, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.ellipse(q.x + 5, q.y - 5, 6, 3, .45, 0, Math.PI * 2); ctx.fill();
-    drawSourceBadge(q.x, q.y + 27, `${source.sprout}s`, false);
+    drawSourceBadge(q.x, q.y + 27, `sprouting ${source.sprout}s`, false);
     return;
   }
 
-  // How full a patch is decides what a trip is worth, so fullness is drawn as
-  // a ring rather than hidden in a number: brimming reads gold from across the
-  // meadow, a tired patch reads pale.
-  drawFullnessRing(q.x, q.y, source);
-
-  const fill = source.amt / Math.max(1, source.max);
-  ctx.save();
-  ctx.globalAlpha = 0.45 + fill * 0.55;
-  if (source.type === 'nectar') drawFlowerPatch(q.x, q.y, source, now);
-  else drawLeafPatch(q.x, q.y, source);
-  ctx.restore();
-
-  const amountText = source.amt === 0
-    ? (source.active ? 'picked bare' : 'resting')
-    : `${source.amt}/${source.max}`;
-  drawSourceBadge(q.x, q.y + 31, amountText, source.active);
-
-  const traitIcon = { spring: '❀', summer: '☀', autumn: '❧', rain: '☂', steady: '·' }[source.trait] || '·';
-  ctx.fillStyle = source.favored ? '#fff3a7' : 'rgba(255,251,225,.76)';
-  ctx.beginPath(); ctx.arc(q.x - 18, q.y - 16, 8, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = source.favored ? '#6d5a27' : '#66705d';
-  ctx.font = '700 10px system-ui, sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText(source.favored ? '2×' : traitIcon, q.x - 18, q.y - 12.5);
-
-  // The yield chip is the whole decision in one glyph: what one trip here
-  // carries right now, brimming and 2× windows already folded in.
-  if (source.yield >= 2 && !source.sprout) {
-    ctx.fillStyle = source.yield >= 4 ? '#ffe89a' : '#fff8cf';
-    ctx.beginPath(); ctx.arc(q.x + 17, q.y - 16, 8.5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = source.yield >= 4 ? '#8a5f14' : '#597151';
-    ctx.font = '700 10px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(`×${source.yield}`, q.x + 17, q.y - 12.5);
-  } else if (source.active) {
-    ctx.fillStyle = '#fff8cf';
-    ctx.beginPath(); ctx.arc(q.x + 17, q.y - 16, 8, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#597151'; ctx.font = '700 10px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('✓', q.x + 17, q.y - 12.5);
-  }
-
-  if (hovered) {
-    const label = seedTool === 'root'
-      ? (source.pl ? 'already rooted' : 'tap to root')
-      : (source.active
-        ? (source.tier === 'brimming' ? 'bring forager home' : 'let this patch breathe')
-        : (curr && curr.route.used >= curr.route.cap
-          ? `move tiredest forager here · ${TIER_WORD[source.tier] || ''}`
-          : `commit one forager · ${TIER_WORD[source.tier] || ''}`));
-    drawSourceBadge(q.x, q.y - 31, label, true);
-  }
-}
-
-const TIER_COLOR = {
-  brimming: '#f2d06b', steady: '#9fbd77', thin: '#cf9463', bare: '#9aa08f',
-};
-const TIER_WORD = {
-  brimming: 'brimming, ×2 a trip', steady: 'steady, ×1 a trip',
-  thin: 'thin and slow', bare: 'still resting',
-};
-
-function drawFullnessRing(x, y, source) {
-  const fill = source.amt / Math.max(1, source.max);
-  ctx.lineWidth = source.active ? 3.5 : 2.5;
+  // The ring settles by itself: full when the patch is quiet, paler as more
+  // foragers share it. Nothing to rotate, only a picture of crowding.
+  ctx.lineWidth = 3;
   ctx.strokeStyle = 'rgba(40,52,38,.18)';
-  ctx.beginPath(); ctx.arc(x, y, 25, 0, Math.PI * 2); ctx.stroke();
-  if (fill <= 0) return;
-  ctx.strokeStyle = TIER_COLOR[source.tier] || '#9fbd77';
+  ctx.beginPath(); ctx.arc(q.x, q.y, 25, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = source.fill > .7 ? '#f2d06b' : (source.fill > .5 ? '#9fbd77' : '#cf9463');
   ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.arc(x, y, 25, -Math.PI / 2, -Math.PI / 2 + fill * Math.PI * 2);
-  ctx.stroke();
+  ctx.beginPath(); ctx.arc(q.x, q.y, 25, -Math.PI / 2, -Math.PI / 2 + source.fill * Math.PI * 2); ctx.stroke();
   ctx.lineCap = 'butt';
+
+  if (source.type === 'nectar') drawFlowerPatch(q.x, q.y, source, now);
+  else if (source.type === 'leaf') drawLeafPatch(q.x, q.y, source);
+  else drawPinePatch(q.x, q.y, source);
+
+  // Richness pips.
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = i < source.rich ? '#fff3b0' : 'rgba(255,255,255,.25)';
+    ctx.beginPath(); ctx.arc(q.x - 8 + i * 8, q.y + 17, 2.4, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Crew badge with a − to send one home.
+  const crewText = `🐜 ${source.crew}/${source.slots}`;
+  ctx.font = '700 10px system-ui, sans-serif';
+  const w = 44;
+  ctx.fillStyle = source.crew ? 'rgba(55,75,57,.85)' : 'rgba(255,251,231,.72)';
+  roundRect(q.x + 4, q.y - 33, w, 17, 8); ctx.fill();
+  ctx.fillStyle = source.crew ? '#fffceb' : '#465443'; ctx.textAlign = 'left';
+  ctx.fillText(crewText, q.x + 9, q.y - 21);
+  if (source.crew && !drawingMini) {
+    ctx.fillStyle = 'rgba(122,70,52,.9)';
+    ctx.beginPath(); ctx.arc(q.x + 4 + w + 9, q.y - 24, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = '800 12px system-ui';
+    ctx.fillText('−', q.x + 4 + w + 9, q.y - 20);
+  }
+  if (source.favored) {
+    ctx.fillStyle = '#fff3a7';
+    ctx.beginPath(); ctx.arc(q.x - 20, q.y - 18, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#6d5a27'; ctx.font = '700 10px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText(SOIL_ICON[source.soil], q.x - 20, q.y - 14.5);
+  }
+  if (drawingMini) return;
+  drawSourceBadge(q.x, q.y + 34, source.crew ? `${source.rate}/min` : `${source.soil}`, false);
+  if (hovered) {
+    const label = tool === 'enrich' ? (source.rich >= 3 ? 'as rich as it gets' : 'tap to enrich')
+      : (source.crew >= source.slots ? 'full · tap to send one home' : 'tap to send a hand');
+    drawSourceBadge(q.x, q.y - 46, label, true);
+  }
 }
 
 function drawFlowerPatch(x, y, source, now) {
-  const flowerCount = source.pl ? 3 : 2;
-  for (let f = 0; f < flowerCount; f++) {
-    const ox = flowerCount === 3 ? (f - 1) * 11 : (f ? 6 : -6);
-    const oy = f === 1 ? -3 : 4;
-    const size = source.pl ? 4.8 : 5.3;
-    if (source.pl) {
-      ctx.strokeStyle = '#4f7149'; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.moveTo(x + ox, y + oy + 5); ctx.lineTo(x + ox, y + oy + 13); ctx.stroke();
-    }
+  const n = source.rich + 1;
+  for (let f = 0; f < n; f++) {
+    const ox = (f - (n - 1) / 2) * 10;
+    const oy = f % 2 ? -4 : 3;
     for (let p = 0; p < 5; p++) {
       const angle = p / 5 * Math.PI * 2 + now / 9000 + f;
-      ctx.fillStyle = source.pl ? '#e8a9c0' : '#f0c0cc';
-      ctx.beginPath();
-      ctx.arc(x + ox + Math.cos(angle) * 5.2, y + oy + Math.sin(angle) * 5.2, size, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillStyle = f % 2 ? '#e8a9c0' : '#f0c0cc';
+      ctx.beginPath(); ctx.arc(x + ox + Math.cos(angle) * 4.6, y + oy + Math.sin(angle) * 4.6, 4.4, 0, Math.PI * 2); ctx.fill();
     }
     ctx.fillStyle = '#edc85a';
-    ctx.beginPath(); ctx.arc(x + ox, y + oy, 4.2, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + ox, y + oy, 3.6, 0, Math.PI * 2); ctx.fill();
   }
 }
-
 function drawLeafPatch(x, y, source) {
   const colors = ['#5d7c4e', '#78905c', '#9a8650', '#607a45'];
-  for (let i = 0; i < 5; i++) {
-    const angle = -1.2 + i * .65;
-    const ox = (i - 2) * 5;
-    const oy = Math.abs(i - 2) * 2;
+  const n = 3 + source.rich;
+  for (let i = 0; i < n; i++) {
     ctx.fillStyle = colors[(i + source.id) % colors.length];
     ctx.save();
-    ctx.translate(x + ox, y + oy);
-    ctx.rotate(angle);
+    ctx.translate(x + (i - (n - 1) / 2) * 4.5, y + Math.abs(i - (n - 1) / 2) * 2);
+    ctx.rotate(-1.2 + i * (2.4 / n));
     ctx.beginPath(); ctx.ellipse(0, 0, 11, 5.5, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(49,65,38,.55)'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(-7, 0); ctx.lineTo(8, 0); ctx.stroke();
     ctx.restore();
+  }
+}
+function drawPinePatch(x, y, source) {
+  for (let i = 0; i < source.rich; i++) {
+    const ox = (i - (source.rich - 1) / 2) * 12;
+    ctx.fillStyle = '#6b4a32'; ctx.fillRect(x + ox - 1.5, y + 4, 3, 7);
+    ctx.fillStyle = i % 2 ? '#3f6447' : '#4d7553';
+    ctx.beginPath(); ctx.moveTo(x + ox, y - 14); ctx.lineTo(x + ox + 8, y + 5); ctx.lineTo(x + ox - 8, y + 5); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#e39a3b';
+    ctx.beginPath(); ctx.arc(x + ox + 3, y - 1, 2.2, 0, Math.PI * 2); ctx.fill();
   }
 }
 
 function drawSourceBadge(x, y, text, strong) {
   ctx.font = '700 10px system-ui, sans-serif';
   const width = ctx.measureText(text).width + 12;
-  ctx.fillStyle = strong ? 'rgba(55,75,57,.82)' : 'rgba(255,251,231,.74)';
-  roundRect(x - width / 2, y - 10, width, 17, 8);
-  ctx.fill();
+  ctx.fillStyle = strong ? 'rgba(55,75,57,.85)' : 'rgba(255,251,231,.74)';
+  roundRect(x - width / 2, y - 10, width, 17, 8); ctx.fill();
   ctx.fillStyle = strong ? '#fffceb' : '#465443';
   ctx.textAlign = 'center';
   ctx.fillText(text, x, y + 2);
 }
 
+const LANE_COLOR = { nectar: '#e7c55c', leaves: '#648052', resin: '#d98c3a' };
 function drawMeadowDock(s, seasonName, now) {
   const rotated = rotateBloom();
-  const earth = seasonName === 'Winter' ? '#aa9c85' : '#aa7d53';
-  ctx.fillStyle = earth;
+  ctx.fillStyle = seasonName === 'Winter' ? '#aa9c85' : '#aa7d53';
   if (rotated) ctx.fillRect(0, canvas.height - 52, canvas.width, 52);
   else ctx.fillRect(canvas.width - 52, 0, 52, canvas.height);
-
-  ctx.strokeStyle = 'rgba(84,58,38,.22)'; ctx.lineWidth = 1;
-  if (rotated) {
-    for (let x = 10; x < canvas.width; x += 18) {
-      ctx.beginPath(); ctx.moveTo(x, canvas.height - 52); ctx.lineTo(x + 8, canvas.height); ctx.stroke();
-    }
-  } else {
-    for (let y = 10; y < canvas.height; y += 18) {
-      ctx.beginPath(); ctx.moveTo(canvas.width - 52, y); ctx.lineTo(canvas.width, y + 8); ctx.stroke();
-    }
-  }
-
   const q = P(DOCK.x, DOCK.y);
-  ctx.fillStyle = 'rgba(67,45,31,.18)';
-  ctx.beginPath(); ctx.ellipse(q.x + 2, q.y + 5, 35, 24, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#8a6547';
   ctx.beginPath(); ctx.ellipse(q.x, q.y, 29, 20, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#31231a';
   ctx.beginPath(); ctx.ellipse(q.x, q.y, 20, 12.5, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = `rgba(244,221,144,${.3 + .2 * Math.sin(now / 420)})`;
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = `rgba(244,221,144,${.3 + .2 * Math.sin(now / 420)})`; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(q.x, q.y, 35, 0, Math.PI * 2); ctx.stroke();
 
-  ctx.fillStyle = '#fff8dd'; ctx.font = '800 10px system-ui, sans-serif'; ctx.textAlign = 'center';
-  if (rotated) ctx.fillText('HOME', q.x, canvas.height - 7);
-  else {
-    ctx.save(); ctx.translate(canvas.width - 12, q.y + 42); ctx.rotate(Math.PI / 2); ctx.fillText('HOME', 0, 0); ctx.restore();
-  }
-
-  // Each good waits in its own lane. A lane filling to the end is the clearest
-  // possible "stop routing this one" — and it never blocks the other good.
-  const lane = s.dockLane || 10;
-  [['nectar', '#e7c55c'], ['leaves', '#648052']].forEach(([type, color], slot) => {
+  const lane = s.dockLane || 8;
+  ['nectar', 'leaves', 'resin'].forEach((type, slot) => {
     for (let i = 0; i < lane; i++) {
       const held = i < s.dock[type];
-      const px = rotated ? 18 + i * 13 : canvas.width - 37 + slot * 15;
-      const py = rotated ? canvas.height - 37 + slot * 15 : q.y + 45 + i * 12;
-      ctx.fillStyle = held ? color : 'rgba(255,248,221,.13)';
-      ctx.beginPath(); ctx.arc(px, py, held ? 4.5 : 2, 0, Math.PI * 2); ctx.fill();
+      const px = rotated ? 18 + i * 13 : canvas.width - 44 + slot * 13;
+      const py = rotated ? canvas.height - 42 + slot * 13 : q.y + 45 + i * 12;
+      ctx.fillStyle = held ? LANE_COLOR[type] : 'rgba(255,248,221,.13)';
+      ctx.beginPath(); ctx.arc(px, py, held ? 4.3 : 1.8, 0, Math.PI * 2); ctx.fill();
     }
   });
+  drawDoorstep(s, rotated ? q.x - 60 : q.x - 70, rotated ? q.y - 50 : q.y - 70, 1, now);
+}
 
-  for (let i = 0; i < s.seeds.ledge; i++) {
-    ctx.font = '14px sans-serif'; ctx.textAlign = 'center';
-    if (rotated) ctx.fillText('🌰', canvas.width - 20 - i * 19, canvas.height - 59);
-    else ctx.fillText('🌰', canvas.width - 65, q.y - 30 - i * 18);
+// Napping hands, curled up in the sun with a little z.
+function drawDoorstep(s, x, y, scale, now) {
+  const n = Math.min(12, s.doorstep);
+  for (let i = 0; i < n; i++) {
+    const ax = x + (i % 6) * 11 * scale;
+    const ay = y + Math.floor(i / 6) * 10 * scale + Math.sin(now / 700 + i) * .8;
+    drawAnt(ax, ay, 0, scale * .9);
+  }
+  if (n && !drawingMini) {
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    ctx.font = `700 ${Math.round(11 * scale)}px Georgia, serif`; ctx.textAlign = 'left';
+    ctx.fillText('z', x + 6 * 11 * scale * .8 + Math.sin(now / 600) * 2, y - 8 - (now / 80) % 6);
+    if (s.doorstep > n) ctx.fillText(`+${s.doorstep - n}`, x, y + 22 * scale);
   }
 }
 
@@ -1343,7 +1372,6 @@ function drawOutsideAnts(s) {
     const q = P(ant.x, ant.y);
     drawAnt(q.x, q.y, ant.c, 1);
   }
-  // Waystation shuttles are not colony ants — they belong to the work.
   for (const runner of s.runners || []) {
     const q = P(runner.x, runner.y);
     drawAnt(q.x, q.y, runner.c, 1);
@@ -1352,108 +1380,113 @@ function drawOutsideAnts(s) {
 
 let rainDrops = [];
 function drawRain() {
-  while (rainDrops.length < 65) {
-    rainDrops.push({ x: Math.random() * canvas.width, y: Math.random() * canvas.height, speed: 4 + Math.random() * 4 });
-  }
+  while (rainDrops.length < 65) rainDrops.push({ x: Math.random() * 1000, y: Math.random() * 1000, speed: 4 + Math.random() * 4 });
   ctx.strokeStyle = 'rgba(206,226,235,.52)'; ctx.lineWidth = 1.2;
   for (const drop of rainDrops) {
-    drop.y += drop.speed;
-    drop.x -= 1;
+    if (!drawingMini) { drop.y += drop.speed; drop.x -= 1; }
     if (drop.y > canvas.height) { drop.y = -10; drop.x = Math.random() * canvas.width; }
     ctx.beginPath(); ctx.moveTo(drop.x, drop.y); ctx.lineTo(drop.x - 3, drop.y + 11); ctx.stroke();
   }
 }
 
+// Landmarks: every finished project leaves something you can see.
+const LANDMARK_SPOT = {
+  meadow: { clover: [70, 560], heap: [160, 585], root: [905, 120], barrel: [520, 40], terrace: [70, 40], royal: [880, 560] },
+  nest: { root: [1.6, -0.9], gallery: [7.5, 12.4], table: [7, 1.2], heap: [8.4, 4.2], royal: [5, 1.1], clover: [2.6, -0.9], barrel: [6.5, -0.9], terrace: [8.6, -0.9] },
+};
+const LANDMARK_ICON = { clover: '☘', heap: '❦', root: '⌇', barrel: '☂', terrace: '☀', gallery: '⛏', table: '⌓', royal: '♛' };
+function drawLandmarks(s, where) {
+  const seen = new Set();
+  for (const l of s.landmarks || []) {
+    if (seen.has(l.key)) continue;
+    seen.add(l.key);
+    const count = s.landmarks.filter(x => x.key === l.key).length;
+    let x, y;
+    if (where === 'meadow') {
+      const spot = LANDMARK_SPOT.meadow[l.key];
+      if (!spot) continue;
+      const q = P(spot[0], spot[1]); x = q.x; y = q.y;
+    } else {
+      const spot = LANDMARK_SPOT.nest[l.key];
+      if (!spot) continue;
+      const geo = burrowGeom(s, canvas);
+      x = geo.ox + spot[0] * geo.cell; y = geo.oy + spot[1] * geo.cell;
+    }
+    ctx.fillStyle = 'rgba(255,248,220,.78)';
+    ctx.beginPath(); ctx.arc(x, y, 14, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(160,120,60,.5)'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = '#6b5428'; ctx.font = '15px Georgia, serif'; ctx.textAlign = 'center';
+    ctx.fillText(LANDMARK_ICON[l.key] || '✦', x, y + 5);
+    if (count > 1) { ctx.font = '700 9px system-ui'; ctx.fillText(`×${count}`, x + 14, y - 10); }
+  }
+}
+
 // ---------- Burrow rendering ----------
-function burrowGeom(s) {
-  const cell = Math.floor(Math.min((canvas.width - 28) / s.gridDim.cols, (canvas.height - 78) / s.gridDim.rows));
-  return {
-    cell,
-    ox: Math.floor((canvas.width - cell * s.gridDim.cols) / 2),
-    oy: 58,
-  };
+// The nest view zooms to what has been dug (plus room to grow), so a young
+// colony is drawn large enough to tap and a deep one still fits.
+function burrowGeom(s, cv) {
+  const c = cv || canvas;
+  let deepest = 3;
+  s.grid.forEach((row, r) => { if (row.replace(/#/g, '').length) deepest = r; });
+  for (const b of s.builds) deepest = Math.max(deepest, b.r);
+  const rows = Math.min(s.gridDim.rows, Math.max(7, deepest + 3));
+  const cell = Math.floor(Math.min((c.width - 20) / s.gridDim.cols, (c.height - 70) / rows));
+  return { cell, ox: Math.floor((c.width - cell * s.gridDim.cols) / 2), oy: 58 };
 }
 
 function drawBurrow(s, now) {
-  const geo = burrowGeom(s);
+  const geo = burrowGeom(s, canvas);
   drawEarth(s, geo, now);
   drawCaveNetwork(s, geo);
-  drawBuildFrontiers(s, geo, now);
+  if (!drawingMini && ['garden', 'nursery', 'honey'].includes(tool) && boardRole(s) === 'burrow' && myRole === 'burrow') drawBuildFrontiers(s, geo, now);
   drawRoomLinks(s, geo);
   drawRooms(s, geo, now);
   drawBuildOrders(s, geo, now);
   drawHearth(s, geo, now);
+  drawLandmarks(s, 'nest');
   drawInsideAnts(s, geo);
-  drawBurrowDock(s, geo);
-  drawBurrowHover(s, geo);
+  drawBurrowDock(s, geo, now);
+  if (!drawingMini) drawBurrowHover(s, geo);
 }
 
 function drawEarth(s, geo, now) {
   const seasonName = s.seasons[s.seasonIdx].name;
   ctx.fillStyle = seasonName === 'Winter' ? '#dce6e6' : (s.raining ? '#9eb6bc' : '#c7d7c0');
   ctx.fillRect(0, 0, canvas.width, geo.oy);
-
   const grad = ctx.createLinearGradient(0, geo.oy, 0, canvas.height);
-  grad.addColorStop(0, '#9b7654');
-  grad.addColorStop(.45, '#7e5b43');
-  grad.addColorStop(1, '#604332');
+  grad.addColorStop(0, '#9b7654'); grad.addColorStop(.45, '#7e5b43'); grad.addColorStop(1, '#604332');
   ctx.fillStyle = grad;
   ctx.fillRect(0, geo.oy, canvas.width, canvas.height - geo.oy);
-
-  // grass lip
   ctx.fillStyle = seasonName === 'Winter' ? '#b6c5b8' : '#718d5b';
   ctx.fillRect(0, geo.oy - 5, canvas.width, 7);
+  if (drawingMini) return;
   ctx.strokeStyle = seasonName === 'Winter' ? '#8ba08d' : '#587548';
   for (let x = 4; x < canvas.width; x += 9) {
     ctx.beginPath(); ctx.moveTo(x, geo.oy - 3); ctx.lineTo(x + Math.sin(x + now / 900) * 2, geo.oy - 10 - x % 5); ctx.stroke();
   }
-
-  // soil strata, roots, and pebbles
   ctx.strokeStyle = 'rgba(62,41,29,.13)'; ctx.lineWidth = 1.3;
   for (let r = 0; r < 7; r++) {
     const y = geo.oy + 55 + r * 88;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
+    ctx.beginPath(); ctx.moveTo(0, y);
     for (let x = 0; x <= canvas.width; x += 35) ctx.lineTo(x, y + Math.sin(x / 55 + r) * 6);
     ctx.stroke();
-  }
-  for (let i = 0; i < 34; i++) {
-    const x = 12 + (i * 113) % (canvas.width - 24);
-    const y = geo.oy + 18 + (i * 79) % Math.max(50, canvas.height - geo.oy - 30);
-    ctx.fillStyle = i % 2 ? 'rgba(58,40,29,.12)' : 'rgba(225,192,145,.09)';
-    ctx.beginPath(); ctx.ellipse(x, y, 2 + i % 4, 1.5 + i % 3, i, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.strokeStyle = 'rgba(61,77,45,.2)'; ctx.lineWidth = 2;
-  for (let i = 0; i < 6; i++) {
-    const x = 25 + i * 91;
-    ctx.beginPath(); ctx.moveTo(x, geo.oy);
-    ctx.bezierCurveTo(x + 8, geo.oy + 25, x - 14, geo.oy + 48, x + 3, geo.oy + 72 + i * 4); ctx.stroke();
   }
 }
 
 function isDug(s, c, r) {
   return r >= 0 && c >= 0 && r < s.gridDim.rows && c < s.gridDim.cols && s.grid[r][c] !== '#';
 }
-
-function cellRect(geo, c, r) {
-  return { x: geo.ox + c * geo.cell, y: geo.oy + r * geo.cell, size: geo.cell };
-}
+function cellRect(geo, c, r) { return { x: geo.ox + c * geo.cell, y: geo.oy + r * geo.cell, size: geo.cell }; }
 
 function drawCaveNetwork(s, geo) {
-  const fill = '#49362c';
   for (let r = 0; r < s.gridDim.rows; r++) {
     for (let c = 0; c < s.gridDim.cols; c++) {
       if (!isDug(s, c, r)) continue;
       const { x, y, size } = cellRect(geo, c, r);
-      ctx.fillStyle = fill;
-      roundRect(x + 4, y + 4, size - 8, size - 8, size * .28);
-      ctx.fill();
+      ctx.fillStyle = '#49362c';
+      roundRect(x + 4, y + 4, size - 8, size - 8, size * .28); ctx.fill();
       if (isDug(s, c + 1, r)) ctx.fillRect(x + size / 2, y + size * .28, size, size * .44);
       if (isDug(s, c, r + 1)) ctx.fillRect(x + size * .28, y + size / 2, size * .44, size);
-
-      ctx.fillStyle = 'rgba(255,220,163,.035)';
-      roundRect(x + 7, y + 7, size - 14, size - 14, size * .22);
-      ctx.fill();
     }
   }
 }
@@ -1461,44 +1494,28 @@ function drawCaveNetwork(s, geo) {
 function frontierCells(s) {
   const cells = [];
   if (s.room.used >= s.room.cap) return cells;
-  const occupiedBuilds = new Set(s.builds.map(b => `${b.c},${b.r}`));
-  for (let r = 0; r < s.gridDim.rows; r++) for (let c = 0; c < s.gridDim.cols; c++) {
-    if (r < 2 || (c === 4 && r === 2)) continue;
-    if (occupiedBuilds.has(`${c},${r}`)) continue;
-    if (s.grid[r][c] !== '#') {
-      if (s.grid[r][c] === '.') cells.push({ c, r });
-      continue;
-    }
+  const building = new Set(s.builds.map(b => `${b.c},${b.r}`));
+  for (let r = 2; r < s.gridDim.rows; r++) for (let c = 0; c < s.gridDim.cols; c++) {
+    if ((c === 4 && r === 2) || building.has(`${c},${r}`)) continue;
+    if (s.grid[r][c] !== '#') { if (s.grid[r][c] === '.') cells.push({ c, r }); continue; }
     if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dc, dr]) => isDug(s, c + dc, r + dr))) cells.push({ c, r });
   }
   return cells;
 }
 
+const ROOM_TINT = { garden: [154, 181, 111], nursery: [222, 153, 178], honey: [220, 180, 108] };
 function drawBuildFrontiers(s, geo, now) {
-  const canAfford = tool === 'garden' ? s.store.leaves >= 2
-    : (tool === 'nursery' ? s.store.nectar >= 2 : s.store.nectar >= 2 && s.store.leaves >= 2);
+  const afford = canAfford(s, s.costs[tool] || {});
   const pulse = .5 + .5 * Math.sin(now / 420);
+  const [r0, g0, b0] = ROOM_TINT[tool];
   for (const f of frontierCells(s)) {
     const { x, y, size } = cellRect(geo, f.c, f.r);
-    ctx.fillStyle = tool === 'garden'
-      ? `rgba(154,181,111,${.06 + pulse * .05})`
-      : (tool === 'nursery' ? `rgba(222,153,178,${.06 + pulse * .05})` : `rgba(211,174,105,${.06 + pulse * .05})`);
-    roundRect(x + 4, y + 4, size - 8, size - 8, size * .25);
-    ctx.fill();
-    ctx.strokeStyle = canAfford
-      ? (tool === 'garden' ? 'rgba(190,218,146,.65)' : (tool === 'nursery' ? 'rgba(242,186,205,.68)' : 'rgba(231,198,132,.68)'))
-      : 'rgba(218,203,177,.26)';
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash([3, 5]);
-    roundRect(x + 6, y + 6, size - 12, size - 12, size * .2);
-    ctx.stroke();
+    ctx.fillStyle = `rgba(${r0},${g0},${b0},${.08 + pulse * .07})`;
+    roundRect(x + 4, y + 4, size - 8, size - 8, size * .25); ctx.fill();
+    ctx.strokeStyle = afford ? `rgba(${r0 + 30},${g0 + 30},${b0 + 30},.75)` : 'rgba(218,203,177,.26)';
+    ctx.lineWidth = 1.4; ctx.setLineDash([3, 5]);
+    roundRect(x + 6, y + 6, size - 12, size - 12, size * .2); ctx.stroke();
     ctx.setLineDash([]);
-    if (hoverCell && hoverCell.c === f.c && hoverCell.r === f.r) {
-      ctx.font = `${Math.floor(size * .38)}px sans-serif`; ctx.textAlign = 'center';
-      ctx.globalAlpha = canAfford ? .9 : .4;
-      ctx.fillText(tool === 'garden' ? '🍄' : (tool === 'nursery' ? '♡' : '▣'), x + size / 2, y + size * .62);
-      ctx.globalAlpha = 1;
-    }
   }
 }
 
@@ -1510,67 +1527,68 @@ function drawRoomLinks(s, geo) {
     const a = cellRect(geo, room.c, room.r);
     for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
       if (!dc && !dr) continue;
-      const other = byCell.get(`${room.c + dc},${room.r + dr}`);
-      if (!other || !['garden', 'nursery'].includes(other.kind)) continue;
-      if (other.kind === 'garden' && (dc < 0 || (dc === 0 && dr < 0))) continue;
-      const b = cellRect(geo, other.c, other.r);
-      ctx.strokeStyle = other.kind === 'nursery'
-        ? 'rgba(225,164,184,.34)'
-        : 'rgba(174,202,126,.32)';
+      const o = byCell.get(`${room.c + dc},${room.r + dr}`);
+      if (!o || o.kind === 'honey') continue;
+      if (o.kind === 'garden' && (dc < 0 || (dc === 0 && dr < 0))) continue;
+      const b = cellRect(geo, o.c, o.r);
+      ctx.strokeStyle = o.kind === 'nursery' ? 'rgba(225,164,184,.34)' : 'rgba(174,202,126,.32)';
       ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(a.x + a.size / 2, a.y + a.size / 2);
-      ctx.lineTo(b.x + b.size / 2, b.y + b.size / 2);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(a.x + a.size / 2, a.y + a.size / 2); ctx.lineTo(b.x + b.size / 2, b.y + b.size / 2); ctx.stroke();
     }
   }
 }
 
 function drawRooms(s, geo, now) {
+  const deepening = !drawingMini && tool === 'deepen';
   for (const room of s.rooms) {
     const { x, y, size } = cellRect(geo, room.c, room.r);
     const cx = x + size / 2, cy = y + size / 2;
-    const pulse = .5 + .5 * Math.sin(now / 300 + room.c);
+    const [tr, tg, tb] = ROOM_TINT[room.kind];
     if (room.glow) {
-      ctx.fillStyle = room.kind === 'garden' ? 'rgba(189,213,132,.18)'
-        : (room.kind === 'nursery' ? 'rgba(238,167,191,.18)' : 'rgba(227,191,120,.18)');
-      ctx.beginPath(); ctx.arc(cx, cy, size * .58, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(${tr},${tg},${tb},.22)`;
+      ctx.beginPath(); ctx.arc(cx, cy, size * .6, 0, Math.PI * 2); ctx.fill();
     }
-
     ctx.fillStyle = room.kind === 'garden' ? '#46533b' : (room.kind === 'nursery' ? '#63454b' : '#5e4b34');
-    roundRect(x + 5, y + 5, size - 10, size - 10, size * .3);
-    ctx.fill();
-    ctx.strokeStyle = room.kind === 'garden' ? 'rgba(164,190,117,.72)'
-      : (room.kind === 'nursery' ? 'rgba(226,151,177,.75)' : 'rgba(220,184,112,.76)');
-    ctx.lineWidth = 1.8;
-    roundRect(x + 6, y + 6, size - 12, size - 12, size * .28);
-    ctx.stroke();
+    roundRect(x + 5, y + 5, size - 10, size - 10, size * .3); ctx.fill();
+    ctx.strokeStyle = `rgba(${tr},${tg},${tb},.8)`;
+    ctx.lineWidth = room.deep ? 3.2 : 1.8;
+    roundRect(x + 6, y + 6, size - 12, size - 12, size * .28); ctx.stroke();
+    if (room.deep) { ctx.lineWidth = 1; roundRect(x + 10, y + 10, size - 20, size - 20, size * .24); ctx.stroke(); }
+    if (deepening && !room.deep) {
+      ctx.strokeStyle = `rgba(255,240,190,${.5 + .4 * Math.sin(now / 260)})`; ctx.lineWidth = 2; ctx.setLineDash([3, 4]);
+      roundRect(x + 2, y + 2, size - 4, size - 4, size * .3); ctx.stroke(); ctx.setLineDash([]);
+    }
 
     if (room.kind === 'garden') drawGardenRoom(room, cx, cy, size, now);
     else if (room.kind === 'nursery') drawNurseryRoom(room, cx, cy, size);
-    else drawLarderRoom(cx, cy, size);
+    else drawHoneyRoom(room, cx, cy, size);
 
-    if (room.active) {
-      ctx.strokeStyle = room.kind === 'garden' ? '#bfd68f' : '#edb1c6';
+    room.batches.forEach((b, i) => {
+      if (!b.a) return;
+      ctx.strokeStyle = room.kind === 'garden' ? '#bfd68f' : (room.kind === 'nursery' ? '#edb1c6' : '#ecc779');
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.arc(cx, cy, size * .39, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * room.progress);
+      ctx.arc(cx, cy, size * (.39 - i * .07), -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * b.p);
       ctx.stroke();
-    }
-    if (room.focused) {
-      ctx.strokeStyle = room.kind === 'garden'
-        ? `rgba(224,238,177,${.26 + .28 * pulse})`
-        : `rgba(255,210,225,${.26 + .28 * pulse})`;
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(cx, cy, size * (.46 + .018 * pulse), 0, Math.PI * 2); ctx.stroke();
+    });
+
+    // Tender badge: how many hands are here, of how many the room takes.
+    ctx.fillStyle = room.tenders ? 'rgba(255,246,222,.92)' : 'rgba(255,210,170,.85)';
+    roundRect(x + 6, y + 4, size * .5, 13, 6); ctx.fill();
+    ctx.fillStyle = '#4c3a2c'; ctx.font = `700 ${Math.max(8, Math.floor(size * .18))}px system-ui`; ctx.textAlign = 'left';
+    ctx.fillText(`🐜${room.tenders}/${room.cap}`, x + 8, y + 14);
+    if (room.tenders && !drawingMini) {
+      ctx.fillStyle = 'rgba(122,70,52,.9)';
+      ctx.beginPath(); ctx.arc(x + size - 10, y + 10, 7.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.font = '800 12px system-ui';
+      ctx.fillText('−', x + size - 10, y + 14);
     }
     if (room.bonus > 0) {
-      ctx.fillStyle = room.kind === 'garden' ? '#dce8ac' : '#f2c3d1';
-      ctx.font = `700 ${Math.max(7, Math.floor(size * .14))}px system-ui, sans-serif`;
-      ctx.textAlign = 'center';
+      ctx.fillStyle = `rgb(${tr + 30},${tg + 30},${tb + 30})`;
+      ctx.font = `700 ${Math.max(7, Math.floor(size * .14))}px system-ui, sans-serif`; ctx.textAlign = 'center';
       ctx.fillText(`+${room.bonus}%`, cx, y + size - 8);
     }
-    if (room.waiting) drawWaitingIcon(room.waiting, cx, cy, size);
+    if (room.waiting) drawWaitingIcon(room.waiting, cx, cy, size, now);
   }
 }
 
@@ -1585,68 +1603,43 @@ function drawGardenRoom(room, cx, cy, size, now) {
     ctx.fillStyle = room.active ? '#ac87a2' : '#80706f';
     ctx.beginPath(); ctx.arc(x, cy + size * .18 - height, size * (.07 + .035 * growth), Math.PI, 0); ctx.fill();
   }
-  ctx.fillStyle = 'rgba(190,211,142,.7)';
-  for (let i = 0; i < 3; i++) {
-    const angle = now / 2300 + i * 2.1;
-    const radius = size * .21;
-    ctx.beginPath(); ctx.arc(cx + Math.cos(angle) * radius, cy + Math.sin(angle) * radius, 1.3, 0, Math.PI * 2); ctx.fill();
-  }
 }
-
 function drawNurseryRoom(room, cx, cy, size) {
   const count = room.active ? 2 : 1;
   for (let i = 0; i < count; i++) {
     const x = cx + (i - (count - 1) / 2) * size * .18;
     const wobble = room.active ? room.progress * .04 : 0;
     ctx.fillStyle = room.active ? '#f6ead8' : '#b9a79d';
-    ctx.beginPath();
-    ctx.ellipse(x, cy + size * .04, size * (.085 + wobble), size * (.13 + wobble), 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(239,174,195,.65)'; ctx.lineWidth = 1;
-    ctx.stroke();
-  }
-  if (room.active && room.progress > .7) {
-    ctx.fillStyle = 'rgba(255,230,180,.9)';
-    ctx.beginPath(); ctx.arc(cx, cy - size * .23, 2.4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x, cy + size * .06, size * (.085 + wobble), size * (.13 + wobble), 0, 0, Math.PI * 2); ctx.fill();
   }
 }
-
-function drawLarderRoom(cx, cy, size) {
-  ctx.fillStyle = '#d9b66f';
-  for (const [dx, dy, w, h] of [[-.17, -.14, .16, .25], [.03, -.1, .18, .21], [-.08, .12, .24, .13]]) {
-    roundRect(cx + size * dx, cy + size * dy, size * w, size * h, size * .035);
-    ctx.fill();
+function drawHoneyRoom(room, cx, cy, size) {
+  ctx.fillStyle = room.active ? '#e2b35a' : '#a88a5c';
+  ctx.beginPath(); ctx.ellipse(cx, cy + size * .08, size * .16, size * .15, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#8a6a3a'; ctx.fillRect(cx - size * .09, cy - size * .1, size * .18, size * .05);
+  if (room.active) {
+    ctx.fillStyle = 'rgba(255,226,140,.9)';
+    ctx.beginPath(); ctx.arc(cx + size * .05, cy + size * .2, size * .035, 0, Math.PI * 2); ctx.fill();
   }
-  ctx.strokeStyle = 'rgba(255,236,186,.7)'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(cx - size * .08, cy + size * .12); ctx.lineTo(cx + size * .16, cy + size * .12); ctx.stroke();
 }
-
-function drawWaitingIcon(type, cx, cy, size) {
-  const icon = type === 'leaf' ? '🍃'
-    : (type === 'nectar' ? '🍯'
-      : (type === 'space' ? '▣' : (type === 'reserved' ? 'Ⅱ' : '🍄')));
-  ctx.fillStyle = 'rgba(47,36,31,.74)';
-  ctx.beginPath(); ctx.arc(cx, cy, size * .19, 0, Math.PI * 2); ctx.fill();
-  ctx.font = `${Math.floor(size * .26)}px sans-serif`; ctx.textAlign = 'center';
-  ctx.fillText(icon, cx, cy + size * .09);
+function drawWaitingIcon(type, cx, cy, size, now) {
+  const icon = type === 'tender' ? '🐜?' : (type.startsWith('space:') ? '▣' : (GOOD_ICON[type] || '…'));
+  ctx.fillStyle = type === 'tender' ? `rgba(120,70,40,${.6 + .25 * Math.sin(now / 300)})` : 'rgba(47,36,31,.74)';
+  ctx.beginPath(); ctx.arc(cx, cy, size * .2, 0, Math.PI * 2); ctx.fill();
+  ctx.font = `${Math.floor(size * (type === 'tender' ? .2 : .26))}px sans-serif`; ctx.textAlign = 'center';
+  ctx.fillStyle = '#fff';
+  ctx.fillText(icon, cx, cy + size * .08);
 }
-
 function drawBuildOrders(s, geo, now) {
   for (const build of s.builds) {
     const { x, y, size } = cellRect(geo, build.c, build.r);
-    ctx.fillStyle = build.kind === 'garden' ? 'rgba(129,154,91,.2)'
-      : (build.kind === 'nursery' ? 'rgba(190,116,145,.2)' : 'rgba(190,151,80,.22)');
-    roundRect(x + 4, y + 4, size - 8, size - 8, size * .24);
-    ctx.fill();
     ctx.strokeStyle = 'rgba(255,239,205,.78)'; ctx.lineWidth = 1.7; ctx.setLineDash([4, 4]);
     ctx.lineDashOffset = -now / 100;
-    roundRect(x + 6, y + 6, size - 12, size - 12, size * .2);
-    ctx.stroke(); ctx.setLineDash([]);
+    roundRect(x + 6, y + 6, size - 12, size - 12, size * .2); ctx.stroke(); ctx.setLineDash([]);
     ctx.font = `${Math.floor(size * .3)}px sans-serif`; ctx.textAlign = 'center';
     ctx.fillText('⛏', x + size / 2, y + size * .6);
   }
 }
-
 function drawHearth(s, geo, now) {
   const { x, y, size } = cellRect(geo, 4, 2);
   const cx = x + size / 2, cy = y + size / 2;
@@ -1655,46 +1648,47 @@ function drawHearth(s, geo, now) {
   radial.addColorStop(0, `rgba(231,173,91,${.25 + glow * .08})`);
   radial.addColorStop(1, 'rgba(231,173,91,0)');
   ctx.fillStyle = radial; ctx.beginPath(); ctx.arc(cx, cy, size * .68, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#573b43';
-  ctx.beginPath(); ctx.ellipse(cx, cy + 2, size * .25, size * .17, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#edc765'; ctx.font = `${Math.floor(size * .29)}px Georgia, serif`; ctx.textAlign = 'center';
   ctx.fillText('♛', cx, cy - size * .02);
+  // Compost waiting below for a dock hand to carry it up.
+  for (let i = 0; i < Math.min(10, s.nestCompost); i++) {
+    ctx.fillStyle = '#5a3f2a';
+    ctx.beginPath(); ctx.arc(x + size * .15 + (i % 5) * 5, y + size * .85 + Math.floor(i / 5) * 4, 2.4, 0, Math.PI * 2); ctx.fill();
+  }
 }
-
 function drawInsideAnts(s, geo) {
   for (const ant of s.ants) {
     if (ant.s !== 0) continue;
     drawAnt(geo.ox + ant.x * geo.cell, geo.oy + ant.y * geo.cell, ant.c, geo.cell / 34);
   }
 }
-
-function drawBurrowDock(s, geo) {
+function drawBurrowDock(s, geo, now) {
   const x = geo.ox + geo.cell / 2;
   ctx.fillStyle = '#2d211b';
   ctx.beginPath(); ctx.ellipse(x, geo.oy - 1, geo.cell * .33, 9, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#405442'; ctx.font = '800 10px system-ui, sans-serif'; ctx.textAlign = 'left';
-  ctx.fillText('MEADOW', geo.ox + geo.cell, geo.oy - 25);
-  ctx.fillStyle = '#66796a'; ctx.font = '10px system-ui, sans-serif';
-  ctx.fillText('gifts arrive here', geo.ox + geo.cell, geo.oy - 13);
-
   let i = 0;
-  for (const [type, color] of [['nectar', '#e5c45c'], ['leaves', '#76905b']]) {
+  for (const type of ['nectar', 'leaves', 'resin']) {
     for (let n = 0; n < s.dock[type]; n++, i++) {
-      ctx.fillStyle = color;
-      ctx.beginPath(); ctx.arc(geo.ox + geo.cell * 1.1 + i * 7, geo.oy + 8, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = LANE_COLOR[type];
+      ctx.beginPath(); ctx.arc(geo.ox + geo.cell * 1.1 + (i % 12) * 7, geo.oy - 16 + Math.floor(i / 12) * 7, 3, 0, Math.PI * 2); ctx.fill();
     }
   }
-  for (let n = 0; n < s.seeds.store; n++) {
-    ctx.font = '12px sans-serif';
-    ctx.fillText('🌰', geo.ox + geo.cell * 2.2 + n * 14, geo.oy + 14);
+  if (!drawingMini) {
+    ctx.fillStyle = '#405442'; ctx.font = '800 10px system-ui, sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText(`DOCK · ${s.dockCrew.used}/${s.dockCrew.cap} crew`, geo.ox + geo.cell * 1.1, geo.oy - 28);
   }
+  drawDoorstep(s, geo.ox + geo.cell * 4.2, geo.oy - 22, 1, now);
 }
-
 function drawBurrowHover(s, geo) {
   if (!hoverCell || hoverCell.c < 0 || hoverCell.r < 0 || hoverCell.c >= s.gridDim.cols || hoverCell.r >= s.gridDim.rows) return;
   const { x, y, size } = cellRect(geo, hoverCell.c, hoverCell.r);
   ctx.strokeStyle = 'rgba(255,248,219,.72)'; ctx.lineWidth = 2;
   roundRect(x + 3, y + 3, size - 6, size - 6, size * .25); ctx.stroke();
+  const room = s.rooms.find(r => r.c === hoverCell.c && r.r === hoverCell.r);
+  if (room && tool === 'hands') {
+    const why = room.waiting ? ({ tender: 'needs a tender', 'space:fungus': 'mushroom shelf full', 'space:honey': 'honey shelf full' }[room.waiting] || `waiting for ${GOOD_NAME[room.waiting] || room.waiting}`) : 'working';
+    drawSourceBadge(x + size / 2, y - 6, `${room.kind === 'honey' ? 'honey pot' : room.kind} · ${why}`, true);
+  }
 }
 
 // ---------- shared drawing helpers ----------
@@ -1708,17 +1702,14 @@ function drawAnt(x, y, carry, scale) {
   ctx.moveTo(x - 1 * s, y - 2 * s); ctx.lineTo(x - 3 * s, y - 5 * s);
   ctx.moveTo(x - 1 * s, y + 2 * s); ctx.lineTo(x - 3 * s, y + 5 * s);
   ctx.stroke();
-  if (carry & 1) {
-    ctx.fillStyle = '#e8c459'; ctx.beginPath(); ctx.arc(x + 1 * s, y - 5 * s, 2.5 * s, 0, Math.PI * 2); ctx.fill();
-  }
+  if (carry & 1) { ctx.fillStyle = '#e8c459'; ctx.beginPath(); ctx.arc(x + 1 * s, y - 5 * s, 2.5 * s, 0, Math.PI * 2); ctx.fill(); }
   if (carry & 2) {
     ctx.fillStyle = '#78945d';
     ctx.save(); ctx.translate(x + 1 * s, y - 5 * s); ctx.rotate(-.4);
     ctx.beginPath(); ctx.ellipse(0, 0, 3.2 * s, 1.9 * s, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
   }
-  if (carry & 4) {
-    ctx.font = `${Math.floor(8 * s)}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText('🌰', x, y - 5 * s);
-  }
+  if (carry & 4) { ctx.fillStyle = '#5a3f2a'; ctx.beginPath(); ctx.arc(x + 1 * s, y - 5 * s, 2.4 * s, 0, Math.PI * 2); ctx.fill(); }
+  if (carry & 8) { ctx.fillStyle = '#d98c3a'; ctx.beginPath(); ctx.arc(x + 2 * s, y - 4 * s, 2.2 * s, 0, Math.PI * 2); ctx.fill(); }
 }
 
 function roundRect(x, y, width, height, radius) {

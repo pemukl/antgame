@@ -1,4 +1,48 @@
-# v21 "One-tap rhythm" — completed
+# v22 "Many hands" — completed
+
+## Target feeling
+
+“We kept saying things to each other.”
+
+## Changes
+
+1. Rebuild the economy around **hands**: every ant is placed by a player,
+   new ants nap on a shared doorstep, and both players use one verb (send /
+   send back).
+2. **Foragers stay put**; crowding shares a patch, so rotation upkeep is gone.
+   Richness speeds gathering and adds a forager slot.
+3. **Rooms need tenders**; a second tender speeds a room by half. The dock
+   is a crew the nest staffs.
+4. **Compost flows back up** from every garden; Bloom spends it to enrich
+   patches, sow fixed plots (soil sets the favoured season), and build works.
+5. **The project** is the never-full sink for spare goods, chosen together
+   by matching votes; finished projects leave landmarks and perks. The Royal
+   Cell makes a princess for the winter flight.
+6. **The pinch** line names the bottleneck and whose move it is; goods show
+   per-minute flows; tapping a good asks the partner for it.
+7. **An evening is a year**: 10/10/10/4-minute seasons, season gifts chosen
+   for the other half, winter in the nest, a postcard, and a colony saved to
+   disk between evenings with a postcard shelf in the lobby.
+8. **Tiers** at 14/22/30 hands open resin and honey, works and deepening, and
+   the Royal Cell.
+9. **Seats**: heartbeats instead of open connections decide who holds a seat;
+   taking the bot's seat moves the bot across; any seat can be swapped in
+   game; pages rejoin their seat after reloads and server restarts.
+10. A live **window onto the partner's half**, a nest view that zooms to what
+    is dug, and a hum that gets fuller as more of the colony works.
+
+## Result (bots on both seats, `feel.js 8 1`)
+
+- Year: 34 minutes of clock; ends at ~53 hands, ~6 projects, ~1.5 flights.
+- Supply matters: meadow +20% → +9% hands, nest +20% → +31%.
+- Pinch: meadow 43%, nest 42%, humming 15%; 0.38 side changes a minute
+  (target 0.5 — not yet met).
+- Actions: Bloom 2.2/min, Burrow 1.4/min (v21: 4.8 and 0.7).
+- Three hands-off minutes lose nothing.
+
+---
+
+# v21 "One-tap rhythm" — archived
 
 ## Target feeling
 

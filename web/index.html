@@ -21,71 +21,77 @@
         <span class="brand-sprout">❧</span>
         <span><b>Bloom</b><i>&amp;</i><b>Burrow</b></span>
       </div>
-
       <div class="season-clock">
         <span id="seasonPill">Spring · Year 1</span>
         <div id="seasonBar" aria-hidden="true"><div id="seasonFill"></div></div>
       </div>
-
       <div class="colony-readout">
-        <span id="antInfo">🐜 9</span>
+        <span id="antInfo">🐜 8</span>
         <div class="growth-track"><div id="growthFill"></div></div>
       </div>
-
-      <span id="flowInfo" class="soft-pill">The colony is waking…</span>
-      <span id="scoreInfo" class="score-pill">✦ 90</span>
-
+      <span id="doorInfo" class="soft-pill door-pill" title="New hands nap here until someone calls them">💤 0 on the doorstep</span>
       <div class="top-actions">
-        <span id="roleInfo"></span>
+        <button id="seatBtn" class="seat-button" title="Switch seats">⇄ <span id="roleInfo"></span></button>
         <button id="speedBtn" class="icon-button" title="Pace of the colony — tap to change" aria-label="Pace of the colony">1×</button>
         <button id="pauseBtn" class="icon-button" title="Pause the shared colony" aria-label="Pause the shared colony">Ⅱ</button>
         <button id="muteBtn" class="icon-button" title="Toggle sound" aria-label="Toggle sound">♪</button>
       </div>
     </header>
 
+    <section id="sharedBar" class="sharedbar hidden" aria-label="The shared colony">
+      <div id="pinchLine" class="pinch" aria-live="polite">✦ The colony is humming.</div>
+      <div id="goodsRow" class="goods-row" title="Tap a good to ask your partner for it"></div>
+      <div id="projectCard" class="project-card"></div>
+    </section>
+
+    <section id="giftBar" class="giftbar hidden" aria-live="polite">
+      <div id="giftCopy" class="gift-copy"></div>
+      <div id="giftChoices" class="gift-choices"></div>
+    </section>
+
     <section id="bloomBar" class="rolebar bloom-bar hidden" aria-label="Bloom controls">
       <div class="role-title">
         <span class="role-orb bloom-orb">✿</span>
-        <span><b>Bloom</b><small>tend the meadow</small></span>
+        <span><b>Bloom</b><small>the meadow</small></span>
       </div>
-      <div id="needInfo" class="task-card"><small>Burrow is hoping for</small><b>🍃 leaves</b></div>
-      <div id="routeInfo" class="meter-card"><small>Scent trails</small><b>0 / 3</b></div>
-      <div class="seed-tools" role="group" aria-label="Spend a root-seed">
-        <button id="plantBtn" class="seed-tool" data-tool="root"><span>🌰</span><b>Root</b><small>one patch</small></button>
-        <span id="seedCount" class="seed-count">growing 5/6</span>
+      <div id="compostInfo" class="meter-card"><small>Compost</small><b>🟤 0</b></div>
+      <div class="tools" role="group" aria-label="Meadow tools">
+        <button class="tool active" data-tool="send"><span>🐜</span><span>Send<small>tap a patch</small></span></button>
+        <button class="tool" data-tool="enrich"><span>✚</span><span>Enrich<small>3🟤</small></span></button>
+        <button class="tool" data-tool="sow:nectar"><span>✿</span><span>Sow flowers<small>4🟤</small></span></button>
+        <button class="tool" data-tool="sow:leaf"><span>❦</span><span>Sow leaves<small>4🟤</small></span></button>
+        <button class="tool tier1" data-tool="sow:resin"><span>🌲</span><span>Sow a pine<small>4🟤</small></span></button>
+        <button class="tool tier2" data-tool="waystation"><span>⌂</span><span>Waystation<small>8🟤</small></span></button>
+        <button class="tool tier2" data-tool="hedge"><span>❧</span><span>Hedgerow<small>8🟤</small></span></button>
       </div>
-      <p class="role-hint"><b>Tap the patch you want next.</b> A full crew automatically leaves its tiredest patch.</p>
     </section>
 
     <section id="burrowBar" class="rolebar burrow-bar hidden" aria-label="Burrow controls">
       <div class="role-title">
         <span class="role-orb burrow-orb">⌂</span>
-        <span><b>Burrow</b><small>grow the nest</small></span>
+        <span><b>Burrow</b><small>the nest</small></span>
       </div>
-      <div id="pantryInfo" class="pantry" aria-label="Shared pantry"></div>
       <div id="roomInfo" class="meter-card"><small>Chambers</small><b>2 / 4</b></div>
-      <div class="room-tools" role="group" aria-label="Room type">
-        <button class="room-tool active" data-tool="garden"><span>🍄</span><span>Garden<small>build 2🍃</small></span></button>
-        <button class="room-tool" data-tool="nursery"><span>♡</span><span>Nursery<small>build 2🍯</small></span></button>
+      <div class="dock-crew" role="group" aria-label="Dock crew">
+        <small>Dock crew</small>
+        <div><button id="dockMinus" aria-label="Send a dock hand to the doorstep">−</button><b id="dockInfo">1/2</b><button id="dockPlus" aria-label="Call a hand to the dock">+</button></div>
       </div>
-      <p class="role-hint"><b>🍃 → 🍄 → 🐜</b> Place gardens beside nurseries to help them work faster.</p>
-    </section>
-
-    <section id="supplyBar" class="supplybar hidden" aria-label="Colony recipes and supply forecast">
-      <div class="recipe-card"><small>Recipe key</small><b>🍃→🍄 + root &nbsp;·&nbsp; 2🍯+🍄→🐜</b></div>
-      <div id="demandInfo" class="supply-card"></div>
-      <div id="capacityInfo" class="supply-card"></div>
-    </section>
-
-    <section id="wishBar" class="wishbar hidden" aria-live="polite">
-      <div id="wishCopy" class="wish-copy"></div>
-      <div id="wishChoices" class="wish-choices"></div>
-      <div id="wishProgress" class="wish-progress hidden"></div>
+      <div class="tools" role="group" aria-label="Nest tools">
+        <button class="tool active" data-tool="hands"><span>🐜</span><span>Tend<small>tap a room</small></span></button>
+        <button class="tool" data-tool="garden"><span>🍄</span><span>Garden<small id="costGarden">2🍃</small></span></button>
+        <button class="tool" data-tool="nursery"><span>♡</span><span>Nursery<small id="costNursery">2🍯</small></span></button>
+        <button class="tool tier1" data-tool="honey"><span>🏺</span><span>Honey pot<small id="costHoney">2🍯 1🟠</small></span></button>
+        <button class="tool tier2" data-tool="deepen"><span>⬇</span><span>Deepen<small>2🍯✦ 2🟠</small></span></button>
+      </div>
     </section>
 
     <main id="stage" class="stage">
       <canvas id="view" width="1000" height="620" aria-label="Bloom and Burrow game world"></canvas>
       <div id="canvasPrompt" class="canvas-prompt hidden"></div>
+      <div id="partnerWindow" class="partner-window hidden" title="Your partner's half, live">
+        <small id="partnerLabel">Burrow's nest</small>
+        <canvas id="mini" width="1000" height="620" aria-label="Your partner's half of the colony"></canvas>
+      </div>
     </main>
   </div>
 
@@ -98,7 +104,8 @@
       <div class="eyebrow">A tiny world for two</div>
       <div class="lobby-mark" aria-hidden="true"><span>✿</span><span>🐜</span><span>⌂</span></div>
       <h1>Bloom <i>&amp;</i> Burrow</h1>
-      <p class="lede">Grow one cozy ant colony from two sides of the soil.</p>
+      <p class="lede">One small colony, two halves that feed each other. An evening is a year.</p>
+      <p class="colony-line hidden" id="colonyLine"></p>
 
       <div class="roles">
         <article class="rolecard bloom">
@@ -106,7 +113,7 @@
           <div>
             <span class="card-kicker">Above the soil</span>
             <h2>Play Bloom</h2>
-            <p>Tap rich patches to send out foragers. Move them when a patch gets tired.</p>
+            <p>Send foragers to flowers, leaves and pines. Spend the nest&rsquo;s compost on a richer meadow.</p>
           </div>
           <button id="joinBloom">Tend the meadow <span>→</span></button>
           <p class="taken hidden" id="bloomTaken">Already tended</p>
@@ -117,7 +124,7 @@
           <div>
             <span class="card-kicker">Below the soil</span>
             <h2>Play Burrow</h2>
-            <p>Place gardens and nurseries. Bloom’s deliveries become mushrooms, then new ants.</p>
+            <p>Put tenders in rooms and hands on the dock. Turn the meadow&rsquo;s goods into mushrooms, honey, and new hands.</p>
           </div>
           <button id="joinBurrow">Grow the burrow <span>→</span></button>
           <p class="taken hidden" id="burrowTaken">Already tended</p>
@@ -126,12 +133,14 @@
 
       <p class="cozy-note"><span>☕</span><span><b>Nothing can die.</b> The colony waits when you leave and hums along when you return.</span></p>
       <p class="chronicle hidden" id="chronicleLine"></p>
+      <div class="shelf hidden" id="shelf"><small>The postcard shelf</small><div id="shelfCards"></div></div>
     </section>
 
     <section class="panel waiting-panel hidden" id="waiting">
       <div class="waiting-ants" aria-hidden="true">🐜···🐜</div>
       <h1>One more pair of paws</h1>
       <p class="lede">Your colony will stir as soon as your partner arrives.</p>
+      <button id="waitSwapBtn" class="soft-button">Switch to the other seat</button>
       <div class="share-box">
         <small>Partner link</small>
         <a id="shareUrl"></a>
@@ -151,6 +160,10 @@
         <div id="speedChoices"></div>
       </div>
       <button id="resumeBtn">Wake the colony</button>
+      <div class="seat-row">
+        <button id="swapBtn" class="soft-button">Switch seats</button>
+        <button id="pauseBotBtn" class="soft-button hidden">Invite the bot</button>
+      </div>
       <button id="pauseRestartBtn" class="restart-colony-button">Restart this colony</button>
     </section>
 

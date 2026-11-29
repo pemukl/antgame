@@ -1,9 +1,9 @@
 # Bloom & Burrow — “many hands”
 
-A design for the next shape of the game. `README.md` describes what runs today
-(v21); this document describes where it is going and why. Numbers here are
-starting values to be tuned against the tests in the last section, not
-measurements.
+The design of v22. Everything below is implemented; where the build had to
+depart from the first draft of this document, the text says so and why. Rates
+are the tuned values in `server/game.js`; the measurements in “How we will
+know” come from `node server/feel.js 8 1`.
 
 ## Promise
 
@@ -97,13 +97,16 @@ least-productive place instead, so reshuffling is always one tap.
 meadow.*
 
 - **Patches** give nectar, leaves, or resin. Each has a richness of one to
-  three leaves and holds one more forager than its richness.
-- **Each extra forager on a patch brings a little less.** The first gets a
-  full load every trip, the second about 60% more between them, the third
-  about 30% more again. Fullness is still drawn on the patch and it still
-  breathes, but it settles to a steady level by itself. Rotation is no longer
-  a job. Spreading out is simply better than piling up, until the good you
-  need lives on only one patch.
+  three pips and holds one more forager than its richness. Richness speeds
+  gathering (14 s, 9 s, 6 s a load) rather than multiplying the load: an
+  early build that tripled the load let a few enriched patches flood the
+  pantry and took every decision away from the meadow.
+- **Each extra forager on a patch brings a little less.** Gathering is shared:
+  two foragers together gather 1.6× as fast as one, three 1.9×. Walking is
+  not shared, so crowding hurts near patches more than far ones. The ring
+  around a patch is drawn from its crowding and settles by itself. Rotation
+  is no longer a job. Spreading out is simply better than piling up, until
+  the good you need lives on only one patch.
 - **Distance is real.** A far patch takes longer per trip, so near patches are
   worth more per hand and far ones are worth improving.
 - **Grow with compost.** Enrich a patch by one leaf, or sow a new patch on one
@@ -125,15 +128,23 @@ make rich, where two rings overlap.
 - **Rooms need a tender.** A room with no hand in it rests. This replaces
   work shifts, focus, and the nursery reserve switch with one visible fact: an
   ant is standing in the room or it is not.
-- **Garden:** 1🍃 → 1🍄, and every harvest also leaves 1🟤 compost.
-- **Nursery:** 2🍯 + 1🍄 → one new hand, who walks to the doorstep.
+- **A second tender speeds a room by half.** This was not in the first
+  draft. Without it the nest ran out of places for hands long before the
+  meadow did, so spare hands always ended up foraging, and a more efficient
+  meadow freed hands with nothing better to do — measured, it was worth 0%.
+  With a second place in every room, a hand in the meadow is always a hand
+  not quickening a room, and the split is a real trade.
+- **Garden:** 1🍃 → 1🍄, and every harvest also leaves 1🟤 compost. Compost
+  never blocks a garden: what nobody carries up returns to the soil.
+- **Nursery:** 2🍯 + 1🍄 → one new hand, who naps on the doorstep.
 - **Honey pot** (second tier): 3🍯 → 1 honey, slowly. Honey pays for room
   upgrades and projects.
-- **The dock crew** is a room too, with up to three places. Its hands carry
-  goods down and compost up. An understaffed dock is a pinch like any other.
+- **The dock crew** has two places, three from the first tier. Its hands
+  carry goods down and compost up, one at a time (two from the second tier).
+  An understaffed dock is a pinch like any other.
 - **Grow with raw goods.** New rooms cost leaves and nectar; from the second
   tier they also cost resin. A room can be deepened once, with honey and
-  resin, to hold a second tender and run two batches side by side.
+  resin, to run two batches side by side with up to four tenders.
 - **Layout still matters.** Gardens help neighbouring rooms, the hearth helps
   nurseries, exactly as today. Adjacency rewards a plan without punishing the
   lack of one.
@@ -257,9 +268,11 @@ Population opens the game up in tiers:
 | 30 | The Royal Cell joins the project deck |
 
 A first year should end at roughly forty hands, few enough that each is still
-an ant you placed. Brood grows hungrier by one nectar per tier, which keeps
-growth gently accelerating rather than explosive and keeps nectar honest as
-the scarce lane.
+an ant you placed. Brood grows hungrier by two nectar and half again slower
+per tier, which keeps growth gently accelerating rather than compounding and
+keeps nectar honest as the scarce lane. Chambers open 4, 6, 8, 10 by tier
+(+3 with the Deep Gallery). The bots, which place every hand promptly, end
+the year at about 53; two people talking should land nearer forty.
 
 Starting rates, chosen so that one forager feeds between one and two rooms and
 no ratio is obvious in advance:
@@ -268,10 +281,11 @@ no ratio is obvious in advance:
 |---|---|
 | One forager, plain near patch | about 3 goods a minute |
 | Garden | 1🍃 every 30 s |
-| Nursery | one hand every 90 s |
+| Nursery | one hand every 180 s, +50% per tier |
 | Honey pot | 1 honey every 60 s |
-| One dock hand | about 8 goods a minute, either direction |
-| Enrich a patch / sow a plot | 3 / 4 compost |
+| One dock hand | about 7 goods a minute, either direction |
+| Second tender in a room | +50% pace |
+| Enrich a patch / sow a plot / a work | 3 / 4 / 8 compost |
 
 ## What each player sees
 
@@ -312,14 +326,14 @@ is waiting. The hum should be literal.
 | Root-seeds, slow and rare | Compost, steady, from every garden harvest |
 | Eight fixed patches | Four to start, the rest sown on fixed plots |
 | Waystation and hedgerow | Kept, as second-tier works bought with compost |
-| Automatic room crews, focus, reserve | One tender per room |
+| Automatic room crews, focus, reserve | One or two tenders per room |
 | Surplus → seed progress | Surplus → the project |
 | Colony wishes | Projects and season gifts |
 | Larders, supply forecast, need card | Removed; the pinch and flow numbers |
 | Milestones for trails and room slots | Tiers that open goods and buildings |
 | 174-second years, endless | A 34-minute year that ends, in a colony that persists |
 
-Build it in an order that proves the riskiest claim first:
+It was built in an order that proves the riskiest claim first:
 
 1. **Hands and the pinch.** Doorstep, Send on both boards, standing foragers
    with diminishing returns, tenders, the pinch line. No new goods. If the
@@ -333,18 +347,23 @@ Build it in an order that proves the riskiest claim first:
 
 ## How we will know
 
-Each of these is checked by the bot harness or by watching two people play.
-A version that fails one is not done.
+Each of these is checked by the bot harness (`node server/feel.js`) or by
+watching two people play. The bracketed result is v22 with bots on both
+seats, eight runs of one year.
 
 - **Supply matters.** Giving either half 20% more capacity raises the year's
-  final hands by at least 5%. (Measured before v20, extra meadow supply was
-  worth exactly 0%; v21's pantry still sits at its cap.)
+  final hands by at least 5%. [Meadow +9%, nest +31% — passes, though the
+  meadow figure is noisy run to run and the nest still binds more often.]
 - **The seesaw.** Neither side holds the pinch for more than 60% of a year,
   and it changes sides at least once every two minutes on average.
+  [Meadow 43%, nest 42%, humming 15% — passes. Sides change 0.38 times a
+  minute, short of 0.5.]
 - **The glass of wine.** Three minutes with no input from either player
-  loses nothing and leaves both halves still running.
+  loses nothing and leaves both halves still running. [Passes: goods and
+  hands only rise; births and harvests continue.]
 - **Even hands.** Each player makes between one and three decisions a minute,
-  and the two are within a factor of two of each other. (v21: 4.8 and 0.7.)
+  and the two are within a factor of two of each other. [Bloom 2.2, Burrow
+  1.4 — passes. v21 was 4.8 and 0.7.]
 - **No upkeep.** Zero actions in a year are needed merely to keep something
   running as it was.
 - **One sentence.** A new player can say what their role is after the first
@@ -352,7 +371,9 @@ A version that fails one is not done.
 - **The talk test.** At least one decision each season cannot be made well
   without asking the other person.
 - **The ending.** A year at 1× finishes inside fifty minutes, on a postcard
-  both players want to look at.
+  both players want to look at. [34 minutes of clock.]
+
+No upkeep, one sentence, and the talk test need two people on a sofa.
 
 ## Open questions
 
