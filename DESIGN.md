@@ -287,6 +287,40 @@ no ratio is obvious in advance:
 | Second tender in a room | +50% pace |
 | Enrich a patch / sow a plot / a work | 3 / 4 / 8 compost |
 
+## Learning the game
+
+A new player starts with a bare screen: the board, the season, the size of
+the colony, pause, help, and seat switching. **Every other piece of the
+interface belongs to a lesson and appears only when that lesson introduces
+it**, at the moment it first matters. A lesson card names one thing to do
+and finishes when the player does it. A pulsing ring on the board, or around
+a control, shows where. Information-only lessons close with “Got it”.
+
+The basics come in order, a few seconds apart:
+
+| | Bloom | Burrow |
+|---|---|---|
+| 1 | Send a napping ant to a flower patch | Send a second tender into the nursery |
+| 2 | The shared stores (and what turns into what) | the same |
+| 3 | The pinch line, and whose move it is | the same |
+| 4 | Spread out: crowding shares a patch | The dock crew |
+| 5 | Compost arrives: enrich a patch | Dig a garden or nursery |
+| 6 | Sow an empty plot (soil and seasons) | — |
+| 7 | The shared project | the same |
+| 8 | The partner window, asking, pause, pace, seats | the same |
+
+The rest wait for their moment, and they interrupt the basics if that moment
+comes first: the first season gift, the first finished project and the vote,
+each new tier (resin and pines, honey pots, works, deepening, the Royal
+Cell), and the first winter. In a brand-new colony the first gift card waits
+four minutes, so nobody is asked to choose before they know what they are
+choosing.
+
+What a player has learned is remembered per seat in their browser, so a
+returning player sees everything at once. **?** opens a recap of every lesson
+learned so far, with buttons to replay the tutorial or reveal everything. Any
+lesson card can also skip the whole tutorial.
+
 ## What each player sees
 
 - **Their own board**, full screen, drawn as today.
@@ -352,8 +386,9 @@ watching two people play. The bracketed result is v22 with bots on both
 seats, eight runs of one year.
 
 - **Supply matters.** Giving either half 20% more capacity raises the year's
-  final hands by at least 5%. [Meadow +9%, nest +31% — passes, though the
-  meadow figure is noisy run to run and the nest still binds more often.]
+  final hands by at least 5%. [Nest +18–31% passes. The meadow is borderline:
+  between −3% and +9% across batches of eight runs. The nest still binds
+  more often than the meadow.]
 - **The seesaw.** Neither side holds the pinch for more than 60% of a year,
   and it changes sides at least once every two minutes on average.
   [Meadow 43%, nest 42%, humming 15% — passes. Sides change 0.38 times a

@@ -24,6 +24,9 @@ let prev = null;
 let currAt = 0;
 let prevAt = 0;
 let tool = 'send';
+let sowGood = 'nectar';
+let workKind = 'waystation';
+let helpOpen = false;
 let portrait = false;
 let hoverWorld = null;
 let hoverCell = null;
@@ -170,7 +173,7 @@ function setRole(role) {
   partnerUrl.searchParams.set('role', other(role));
   $('shareUrl').textContent = partnerUrl.href;
   $('shareUrl').href = partnerUrl.href;
-  coachIndex = 0; coachVisible = false;
+  loadLearning(role);
   remember();
   layoutCanvas();
   setTimeout(layoutCanvas, 250);
@@ -287,6 +290,7 @@ $('copyBtn').onclick = async () => {
 // ---------- tools ----------
 function syncToolButtons() {
   document.querySelectorAll('.tool').forEach(b => b.classList.toggle('active', b.dataset.tool === tool));
+  if ($('sowPick')) syncPickers();
   updatePrompt();
 }
 for (const button of document.querySelectorAll('.tool')) {
@@ -298,6 +302,17 @@ for (const button of document.querySelectorAll('.tool')) {
   };
 }
 function resetTool() { tool = myRole === 'bloom' ? 'send' : 'hands'; syncToolButtons(); }
+
+// Sow and Build each open a small picker instead of crowding the bar with
+// one button per crop or work.
+function syncPickers() {
+  $('sowPick').classList.toggle('hidden', tool !== 'sow');
+  $('workPick').classList.toggle('hidden', tool !== 'work');
+  for (const b of $('sowPick').children) b.classList.toggle('on', b.dataset.sow === sowGood);
+  for (const b of $('workPick').children) b.classList.toggle('on', b.dataset.work === workKind);
+}
+$('sowPick').addEventListener('click', e => { const b = e.target.closest('[data-sow]'); if (b) { sowGood = b.dataset.sow; syncPickers(); updatePrompt(); snd.tap(); } });
+$('workPick').addEventListener('click', e => { const b = e.target.closest('[data-work]'); if (b) { workKind = b.dataset.work; syncPickers(); updatePrompt(); snd.tap(); } });
 
 $('dockPlus').onclick = () => { cmd({ type: 'send', target: { kind: 'dock' } }); snd.send(); };
 $('dockMinus').onclick = () => { cmd({ type: 'recall', target: { kind: 'dock' } }); snd.home(); };
@@ -386,9 +401,10 @@ function onState() {
   const waiting = s.waiting;
   const paused = s.paused && !waiting;
   if (!paused && restartArmed) resetRestartButton();
-  $('overlay').classList.toggle('hidden', !waiting && !paused);
-  $('waiting').classList.toggle('hidden', !waiting);
-  $('pausePanel').classList.toggle('hidden', !paused);
+  $('overlay').classList.toggle('hidden', !waiting && !paused && !helpOpen);
+  $('waiting').classList.toggle('hidden', !waiting || helpOpen);
+  $('pausePanel').classList.toggle('hidden', !paused || helpOpen);
+  $('helpPanel').classList.toggle('hidden', !helpOpen);
   $('gameover').classList.add('hidden');
   $('lobby').classList.add('hidden');
   $('pauseBotBtn').classList.toggle('hidden', !(s.roles && s.roles[other(myRole)] === 'free'));
@@ -406,7 +422,7 @@ function onState() {
   const tierFrom = s.tier === 0 ? 8 : s.tierAt[s.tier - 1];
   $('antInfo').textContent = s.nextTier ? `🐜 ${s.hands} · next at ${s.nextTier}` : `🐜 ${s.hands}`;
   $('growthFill').style.width = `${s.nextTier ? Math.max(0, Math.min(1, (s.hands - tierFrom) / (s.nextTier - tierFrom))) * 100 : 100}%`;
-  $('doorInfo').textContent = s.doorstep ? `💤 ${s.doorstep} on the doorstep` : '💤 doorstep empty';
+  $('doorInfo').textContent = s.doorstep ? `💤 ${s.doorstep} napping` : '💤 nobody napping';
   $('doorInfo').classList.toggle('waiting-hands', s.doorstep > 0);
 
   updateShared(s);
@@ -440,7 +456,7 @@ function onState() {
     lastPostcard = s.postcard.id;
   } else if (!s.postcard) lastPostcard = 0;
   showToasts(s.toasts);
-  coachTick(s);
+  lessonTick(s);
   updatePrompt();
 
   lastHands = s.hands;
@@ -474,7 +490,8 @@ function updateShared(s) {
   const pinch = s.pinch || { side: 'none', text: '' };
   const mine = (pinch.side === 'meadow' && myRole === 'bloom') || (pinch.side === 'nest' && myRole === 'burrow');
   $('pinchLine').textContent = pinch.text + (mine ? '  ← you' : '');
-  $('pinchLine').className = `pinch side-${pinch.side}${mine ? ' mine' : ''}`;
+  $('pinchLine').className = `pinch side-${pinch.side}${mine ? ' mine' : ''}${learned.has('pinch') ? '' : ' unlearned'}`;
+  if (lesson && lesson.el === 'pinchLine') $('pinchLine').classList.add('spotlight');
 
   const goods = ['nectar', 'leaves', 'resin', 'fungus', 'honey'].filter(g => s.caps[g] > 0);
   goods.push('compost');
@@ -490,10 +507,13 @@ function updateShared(s) {
     const have = g === 'compost' ? s.compost : s.store[g];
     const cap = g === 'compost' ? s.compostCap : s.caps[g];
     const f = s.flows[g] || { in: 0, out: 0 };
+    const net = Math.round(f.in - f.out);
     chip.querySelector('b').textContent = `${have}/${cap}`;
-    chip.querySelector('small').textContent = `+${Math.round(f.in)} −${Math.round(f.out)}/min`;
+    chip.querySelector('small').textContent = net > 0 ? `+${net}/min` : (net < 0 ? `−${-net}/min` : 'steady');
+    chip.querySelector('small').className = net > 0 ? 'up' : (net < 0 ? 'down' : '');
+    chip.title = `${GOOD_NAME[g]}: ${have} of ${cap} · about ${Math.round(f.in)} in and ${Math.round(f.out)} out a minute · tap to ask your partner for it`;
     chip.classList.toggle('full', have >= cap);
-    chip.classList.toggle('low', have <= Math.max(1, cap * 0.15));
+    chip.classList.toggle('low', g !== 'compost' && have <= Math.max(1, cap * 0.15));
     chip.classList.toggle('glow', (askGlow[g] || 0) > now);
   }
 
@@ -553,10 +573,14 @@ function updateBloomBar(s) {
   $('compostInfo').innerHTML = `<small>Compost</small><b>🟤 ${s.compost}/${s.compostCap}</b>`;
   for (const b of document.querySelectorAll('#bloomBar .tool')) {
     const t = b.dataset.tool;
-    const cost = t === 'enrich' ? s.costs.enrich : (t.startsWith('sow') ? s.costs.sow : (t === 'send' ? 0 : s.costs.work));
-    b.classList.toggle('hidden', (b.classList.contains('tier1') && s.tier < 1) || (b.classList.contains('tier2') && s.tier < 2));
+    const cost = t === 'enrich' ? s.costs.enrich : (t === 'sow' ? s.costs.sow : (t === 'send' ? 0 : s.costs.work));
+    b.classList.toggle('gated', t === 'work' && s.tier < 2);
     b.classList.toggle('short', s.compost < cost);
   }
+  $('sowPick').querySelector('[data-sow="resin"]').classList.toggle('gated', s.tier < 1);
+  $('bloomHint').innerHTML = tool === 'send'
+    ? '<b>Tap a patch</b> to send a forager · tap <b>−</b> to call one back'
+    : '';
   if (s.winter && tool !== 'send') resetTool();
 }
 
@@ -573,10 +597,13 @@ function updateBurrowBar(s) {
   $('costHoney').textContent = costText(s.costs.honey);
   for (const b of document.querySelectorAll('#burrowBar .tool')) {
     const t = b.dataset.tool;
-    b.classList.toggle('hidden', (b.classList.contains('tier1') && s.tier < 1) || (b.classList.contains('tier2') && s.tier < 2));
+    b.classList.toggle('gated', (t === 'honey' && s.tier < 1) || (t === 'deepen' && s.tier < 2));
     const cost = t === 'deepen' ? s.costs.deepen : s.costs[t];
     b.classList.toggle('short', !!cost && !canAfford(s, cost));
   }
+  $('burrowHint').innerHTML = tool === 'hands'
+    ? '<b>Tap a room</b> to send a tender · tap <b>−</b> to call one back'
+    : '';
 }
 
 function updatePartnerWindow(s) {
@@ -652,64 +679,326 @@ function updatePrompt() {
   if (boardRole(s) !== myRole) message = 'Winter: the meadow sleeps. Your foragers keep the rooms company and speed them up.';
   else if (myRole === 'bloom') {
     if (tool === 'enrich') message = `Tap a patch to enrich it (${s.costs.enrich}🟤) — faster gathering, one more forager`;
-    else if (tool.startsWith('sow:')) message = `Tap an empty plot to sow ${tool === 'sow:leaf' ? 'leaves' : (tool === 'sow:resin' ? 'a pine' : 'flowers')} (${s.costs.sow}🟤) — soil decides its season`;
-    else if (tool === 'waystation' || tool === 'hedge') message = 'Tap open ground between patches — the ring shows what it covers';
-    else if (s.doorstep) message = 'Tap a patch to send a napping hand there · tap − to send one home';
+    else if (tool === 'sow') message = `Tap an empty plot to sow ${sowGood === 'leaf' ? 'leaves' : (sowGood === 'resin' ? 'a pine' : 'flowers')} (${s.costs.sow}🟤)`;
+    else if (tool === 'work') message = `Tap open ground for a ${workKind === 'hedge' ? 'hedgerow' : 'waystation'} — the ring shows what it covers`;
   } else if (tool === 'hands') {
-    if (s.doorstep) message = 'Tap a room to send in a tender · a second tender speeds it up by half';
+    message = '';
   } else if (tool === 'deepen') message = 'Tap a room to deepen it — two batches side by side';
   else message = `Tap a glowing edge to dig a ${tool === 'honey' ? 'honey pot' : tool}`;
   $('canvasPrompt').textContent = message;
   $('canvasPrompt').classList.toggle('hidden', !message);
 }
 
-// ---------- first-colony coach ----------
-let coachIndex = 0;
-let coachShownAt = 0;
-let coachVisible = false;
-let coachOff = false;
+// ---------- onboarding: one thing at a time ----------
+// Each player starts with a bare screen: the board, the season and the
+// colony's size. Every other piece of interface belongs to a lesson and
+// appears only when that lesson introduces it, at the moment it first
+// matters. A lesson names one thing to do and finishes when you do it.
+// What you have learned is remembered per seat, so a returning player sees
+// everything at once, and the ? button recaps it any time.
+
 let coachSent = 0;
-try { coachOff = localStorage.getItem('bbCoach22') === '1'; } catch (_) { /* ignore */ }
+let learned = new Set();
+let lessonsDone = new Set();
+let lesson = null;
+let lessonBase = null;
+let lessonShownAt = 0;
+let lessonClosedAt = 0;
+let lastDoneAt = {};
 
-const coachSteps = {
-  bloom: [
-    { done: () => coachSent > 0, text: '<b>Two hands are napping on the doorstep.</b> Tap a flower or leaf patch to send one out foraging.' },
-    { done: () => performance.now() - coachShownAt > 9000, text: 'The line at the top names <b>what is holding the colony back</b>, and whose move it is. When it says “the meadow’s move”, that’s you.' },
-    { done: s => s.stats.enriched + s.stats.sown > 0 || performance.now() - coachShownAt > 14000, text: 'Gardens below send up <b>🟤 compost</b>. Spend it to <b>Enrich</b> a patch or <b>Sow</b> an empty plot.' },
-  ],
-  burrow: [
-    { done: () => coachSent > 0, text: '<b>Rooms only work with a tender.</b> Tap a room to send a napping hand in — a second tender speeds it up.' },
-    { done: () => performance.now() - coachShownAt > 9000, text: 'The <b>dock crew</b> carries goods down and compost up. Add a hand when goods queue at the dock.' },
-    { done: s => s.room.used > 2 || performance.now() - coachShownAt > 14000, text: 'Pick <b>Garden</b> or <b>Nursery</b> and tap a glowing edge to dig. Gardens beside nurseries speed them up.' },
-  ],
-};
+const partnerOf = () => ROLE_NAME[other(myRole)];
+const myHalf = () => (myRole === 'bloom' ? 'meadow' : 'nest');
+const ALL_LEARN = ['doorstep', 'goods', 'pinch', 'compost', 'enrich', 'sow', 'pine', 'works', 'project',
+  'gift', 'partner', 'pace', 'dock', 'build', 'honey', 'deepen'];
 
-function endCoach() {
-  coachOff = true;
-  $('coach').classList.add('hidden');
-  try { localStorage.setItem('bbCoach22', '1'); } catch (_) { /* ignore */ }
+function readyFor(s, l) {
+  if (l.after && !l.after.every(id => lessonsDone.has(id))) return false;
+  if (l.gap && (lastDoneAt[l.gapFrom || l.after[l.after.length - 1]] || 0) + l.gap * 1000 > performance.now()) return false;
+  return l.when(s);
 }
-$('coachSkip').onclick = endCoach;
 
-function coachTick(s) {
-  if (coachOff || !myRole) return;
-  const steps = coachSteps[myRole];
-  if (coachIndex >= steps.length) { endCoach(); return; }
-  if (s.waiting || s.paused) { $('coach').classList.add('hidden'); coachVisible = false; return; }
-  const step = steps[coachIndex];
-  if (!coachVisible) {
-    $('coachText').innerHTML = step.text;
+function freeSlotPatch(s, type) {
+  const list = s.sources.filter(x => !x.sprout && x.crew < x.slots && (!type || x.type === type));
+  return list.sort((a, b) => Math.hypot(a.x - 975, a.y - 310) - Math.hypot(b.x - 975, b.y - 310))[0] || null;
+}
+
+const LESSONS = [
+  // ---- the basics, in order ----
+  {
+    id: 'welcome', core: true, reveal: ['doorstep'],
+    title: () => (myRole === 'bloom' ? 'You are Bloom 🌼' : 'You are Burrow 🏠'),
+    text: () => (myRole === 'bloom'
+      ? 'You look after the meadow. Ants napping on the doorstep 💤 are waiting for a job. Send one out to gather nectar for the colony.'
+      : 'You look after the nest. A room only works while an ant is inside — its badge 🐜 1/2 shows how many are in, out of how many fit. A second ant makes a room half again as fast.'),
+    task: () => (myRole === 'bloom' ? 'Tap a flower patch' : 'Tap the nursery ♡ to send in an ant'),
+    when: () => true,
+    done: () => coachSent > lessonBase.sent,
+    target: s => (myRole === 'bloom'
+      ? (freeSlotPatch(s, 'nectar') || freeSlotPatch(s)) && { patch: (freeSlotPatch(s, 'nectar') || freeSlotPatch(s)).id }
+      : (() => { const r = s.rooms.find(x => x.kind === 'nursery' && x.tenders < x.cap) || s.rooms.find(x => x.tenders < x.cap); return r && { room: r }; })()),
+    summary: () => (myRole === 'bloom'
+      ? 'Tap a patch to send a napping ant there as a forager. Tap its − to call one back.'
+      : 'Tap a room to send in a tender; rooms only work with someone inside. A second tender adds half again. Tap − to call one back.'),
+  },
+  {
+    id: 'goods', core: true, after: ['welcome'], gap: 2, reveal: ['goods'], el: 'goodsRow',
+    title: () => 'The shared stores',
+    text: () => (myRole === 'bloom'
+      ? 'Your foragers bring goods home to these stores. Burrow turns 🍃 leaves into 🍄 mushrooms, and 🍯🍯 + 🍄 into a new ant. The small line says whether a store is filling (+) or emptying (−).'
+      : 'Bloom\'s foragers fill these stores. Gardens turn 1🍃 into 1🍄. Nurseries turn 🍯🍯 + 🍄 into a new ant, who naps on the doorstep. The small line says whether a store is filling (+) or emptying (−).'),
+    when: () => true,
+    summary: () => 'The stores are shared. 🍃 → 🍄 in gardens; 🍯🍯 + 🍄 → a new ant in nurseries.',
+  },
+  {
+    id: 'pinch', core: true, after: ['goods'], gap: 3, reveal: ['pinch'], el: 'pinchLine',
+    title: () => 'What is holding you back',
+    text: () => `This line always names the one thing slowing the colony down, and whose move it is. When it says “the ${myHalf()}'s move”, that's you; otherwise ${partnerOf()} can help.`,
+    when: () => true,
+    summary: () => `The line at the top names the current bottleneck and whose move it is (“the ${myHalf()}'s move” means you).`,
+  },
+  {
+    id: 'crowd', core: true, role: 'bloom', after: ['pinch'], gap: 12,
+    title: () => 'Spread out',
+    text: () => 'Each patch shows 🐜 2/3: foragers there, and how many fit. Foragers on the same patch share it, so <b>spreading out brings more home</b> than piling onto one. Far patches take longer to walk to.',
+    when: s => s.sources.some(x => x.crew > 0),
+    target: s => { const p = s.sources.slice().sort((a, b) => b.crew - a.crew)[0]; return p && { patch: p.id }; },
+    summary: () => 'Foragers on one patch share it, so spreading out brings more home. Near patches are quicker.',
+  },
+  {
+    id: 'dock', core: true, role: 'burrow', after: ['pinch'], gap: 10, reveal: ['dock'], el: '.dock-crew',
+    title: () => 'The dock crew',
+    text: () => 'Dock hands carry the meadow\'s goods down into the stores, and carry compost 🟤 from your gardens up to Bloom. When goods pile up at the dock, <b>add a hand with +</b>.',
+    when: () => true,
+    target: () => ({ dock: true }),
+    summary: () => 'Dock hands carry goods down and compost up. Add one with + when goods queue at the dock.',
+  },
+  {
+    id: 'compost', core: true, role: 'bloom', after: ['crowd'], gap: 4, reveal: ['compost', 'enrich'], el: 'compostInfo',
+    title: () => 'Compost from below',
+    text: () => 'Burrow\'s gardens made compost 🟤 and the dock hands carried it up to you. Choose <b>Enrich</b>, then tap a patch: it gathers faster and fits one more forager.',
+    task: () => 'Choose Enrich, then tap a patch',
+    when: s => s.compost >= s.costs.enrich,
+    done: s => s.stats.enriched > lessonBase.enriched,
+    summary: () => 'Compost 🟤 comes up from the gardens. Enrich a patch (3🟤): faster gathering, one more forager.',
+  },
+  {
+    id: 'build', core: true, role: 'burrow', after: ['dock'], gap: 6, reveal: ['build'],
+    title: () => 'Dig a new room',
+    text: () => 'There is space for another chamber. Choose <b>Garden</b> or <b>Nursery</b>, then tap a glowing edge of the nest. Gardens next to nurseries make them faster. A new room needs a tender too.',
+    task: () => 'Choose Garden or Nursery, then tap a glowing edge',
+    when: s => s.room.used < s.room.cap && (canAfford(s, s.costs.garden) || canAfford(s, s.costs.nursery)),
+    done: s => s.room.used > lessonBase.rooms,
+    summary: () => 'Dig gardens and nurseries at the glowing edges. Gardens beside nurseries speed them up. Every room needs a tender.',
+  },
+  {
+    id: 'sow', core: true, role: 'bloom', after: ['compost'], gap: 8, reveal: ['sow'],
+    title: () => 'Grow a new patch',
+    text: () => 'Empty plots can grow a new patch. Choose <b>Sow</b>, pick what to grow, then tap a plot. Its soil decides when it glows and gathers faster: ☀ sunny in Spring, ☂ damp in Summer and rain, ❧ sheltered in Autumn.',
+    task: () => 'Choose Sow, then tap an empty plot',
+    when: s => s.compost >= s.costs.sow && s.plots.some(p => !p.taken),
+    done: s => s.stats.sown > lessonBase.sown,
+    target: s => { const p = s.plots.filter(x => !x.taken).sort((a, b) => Math.hypot(a.x - 975, a.y - 310) - Math.hypot(b.x - 975, b.y - 310))[0]; return p && { plot: p }; },
+    summary: () => 'Sow (4🟤) grows a new patch on an empty plot. ☀ favours Spring, ☂ Summer and rain, ❧ Autumn.',
+  },
+  {
+    id: 'project', core: true, after: ['pinch'], gapFrom: 'pinch', gap: 40, reveal: ['project'], el: 'projectCard',
+    title: () => 'Your shared project',
+    text: () => 'Whatever the stores can spare flows into this project by itself; rooms always come first. When it is finished it leaves a landmark and a lasting bonus for you both.',
+    when: s => !!s.project || s.offers.length > 0,
+    summary: () => 'Spare goods flow into the shared project. Finished projects leave a landmark and a lasting bonus.',
+  },
+  {
+    id: 'together', core: true, after: ['project'], gap: 25, reveal: ['partner', 'pace'], el: 'partnerWindow',
+    title: () => 'Keep an eye on each other',
+    text: () => `This small window shows ${partnerOf()}'s half, live. Tap a good in the stores to <b>ask ${partnerOf()} for it</b>: it glows on their screen. Up top, Ⅱ pauses for both of you, the pace button speeds the colony up, and ⇄ swaps seats.`,
+    when: () => true,
+    summary: () => `Tap a good to ask ${partnerOf()} for it. Ⅱ pauses for both of you, the pace button changes speed, ⇄ swaps seats.`,
+  },
+
+  // ---- just in time: shown when the moment arrives ----
+  {
+    id: 'vote', urgent: true, after: ['goods'], reveal: ['project'], el: 'projectCard',
+    title: () => 'Choose the next project together',
+    text: () => 'A project is finished! Three new ones are offered. The next one starts when <b>you both tap the same card</b>, so talk it over.',
+    when: s => s.offers.length > 0,
+    summary: () => 'A new project starts when you both tap the same card.',
+  },
+  {
+    id: 'gift', urgent: true, after: ['welcome'], reveal: ['gift'], el: 'giftBar',
+    title: () => 'Season gifts',
+    text: s => (s.gift.chooser === myRole
+      ? `A new season brings a gift for ${partnerOf()}'s half, and you choose it. <b>Ask ${partnerOf()} which would help</b>, then tap it.`
+      : `${partnerOf()} is choosing a gift for your half this season. Tell them which one you'd like!`),
+    when: s => !!s.gift,
+    summary: () => 'Each season one of you picks a gift for the other\'s half. Ask before you choose.',
+  },
+  {
+    id: 'tier1', urgent: true, after: ['goods'], reveal: () => (myRole === 'bloom' ? ['pine', 'sow', 'compost'] : ['honey', 'build']),
+    title: () => 'Resin and honey',
+    text: () => (myRole === 'bloom'
+      ? 'The colony has grown! A wild pine appeared: it gives <b>resin 🟠</b>, which Burrow now needs for new rooms. Under <b>Sow</b> you can grow pines too.'
+      : 'The colony has grown! New rooms now also cost <b>resin 🟠</b> from Bloom\'s pines. You can dig a <b>Honey pot</b>: 🍯🍯🍯 → honey 🍯✦, which later projects need.'),
+    when: s => s.tier >= 1,
+    target: s => { if (myRole !== 'bloom') return null; const p = s.sources.find(x => x.type === 'resin'); return p && { patch: p.id }; },
+    summary: () => (myRole === 'bloom' ? 'Pines give resin 🟠 for Burrow\'s rooms; sow more under Sow.' : 'Rooms also cost resin 🟠; honey pots turn nectar into honey 🍯✦.'),
+  },
+  {
+    id: 'tier2', urgent: true, after: ['goods'], reveal: () => (myRole === 'bloom' ? ['works', 'compost'] : ['deepen', 'build']),
+    title: () => (myRole === 'bloom' ? 'Build in the meadow' : 'Deeper rooms'),
+    text: () => (myRole === 'bloom'
+      ? 'Choose <b>Build</b> to place a <b>waystation</b> (shorter trips for every patch in its ring) or a <b>hedgerow</b> (patches in its ring gather faster and fit one more forager).'
+      : '<b>Deepen</b> a room with honey and resin: it runs two batches at once, with space for four tenders.'),
+    when: s => s.tier >= 2,
+    summary: () => (myRole === 'bloom' ? 'Build waystations (shorter trips) and hedgerows (faster, one more forager).' : 'Deepen a room: two batches at once, up to four tenders.'),
+  },
+  {
+    id: 'royal', urgent: true, after: ['goods'],
+    title: () => 'The Royal Cell ♛',
+    text: () => 'The Royal Cell can now be chosen as a project. Each one you finish sends a princess flying at the end of the year, the nicest way to end an evening.',
+    when: s => s.tier >= 3,
+    summary: () => 'Each finished Royal Cell sends a princess flying at the end of the year.',
+  },
+  {
+    id: 'winter', urgent: true, after: ['goods'],
+    title: () => '❄ Winter',
+    text: () => (myRole === 'bloom'
+      ? 'The meadow sleeps. Your foragers come home and keep the rooms company, which speeds them up. Spare stores pour into the project. In a few minutes the year ends with a postcard.'
+      : 'Bloom\'s foragers come home and keep your rooms company, so everything runs faster. Spare stores pour into the project. In a few minutes the year ends with a postcard.'),
+    when: s => s.winter,
+    summary: () => 'In winter the foragers come home and speed up the rooms; the year ends with a postcard.',
+  },
+];
+const CORE_COUNT = () => LESSONS.filter(l => l.core && (!l.role || l.role === myRole)).length;
+
+function lessonFor(l) { return !l.role || l.role === myRole; }
+function revealOf(l) { return typeof l.reveal === 'function' ? l.reveal() : (l.reveal || []); }
+
+function loadLearning(role) {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('bbLearn22:' + role) || 'null'); } catch (_) { /* private mode */ }
+  learned = new Set(saved ? saved.learned : []);
+  lessonsDone = new Set(saved ? saved.done : []);
+  lastDoneAt = {};
+  closeLesson(false);
+  applyLearned();
+}
+function saveLearning() {
+  try { localStorage.setItem('bbLearn22:' + myRole, JSON.stringify({ learned: [...learned], done: [...lessonsDone] })); } catch (_) { /* ignore */ }
+}
+function applyLearned() {
+  for (const el of document.querySelectorAll('[data-learn]')) el.classList.toggle('unlearned', !learned.has(el.dataset.learn));
+  $('sharedBar').classList.toggle('unlearned', !['goods', 'pinch', 'project'].some(k => learned.has(k)));
+  lastBarsH = -1;
+}
+
+function showLesson(l, s) {
+  lesson = l;
+  lessonShownAt = performance.now();
+  lessonBase = { sent: coachSent, enriched: s.stats.enriched, sown: s.stats.sown, rooms: s.room.used };
+  for (const key of revealOf(l)) learned.add(key);
+  applyLearned();
+  saveLearning();
+  const core = LESSONS.filter(x => x.core && lessonFor(x));
+  const idx = core.indexOf(l);
+  $('coachStep').textContent = idx >= 0 ? `Getting started · ${idx + 1} of ${core.length}` : 'Something new';
+  $('coachTitle').textContent = l.title(s);
+  $('coachText').innerHTML = l.text(s);
+  const task = l.task ? l.task(s) : '';
+  $('coachTask').textContent = task ? '👉 ' + task : '';
+  $('coachOk').textContent = task ? 'Skip this step' : 'Got it';
+  $('coachOk').classList.toggle('quiet', !!task);
+  $('coach').classList.remove('hidden');
+  document.querySelectorAll('.spotlight').forEach(e => e.classList.remove('spotlight'));
+  if (l.el) { const el = l.el.startsWith('.') ? document.querySelector(l.el) : $(l.el); if (el) el.classList.add('spotlight'); }
+  snd.ask();
+}
+
+function closeLesson(finished) {
+  if (lesson && finished) {
+    lessonsDone.add(lesson.id);
+    lastDoneAt[lesson.id] = performance.now();
+    saveLearning();
+    if (lesson.task) snd.grow();
+  }
+  lesson = null;
+  lessonClosedAt = performance.now();
+  $('coach').classList.add('hidden');
+  document.querySelectorAll('.spotlight').forEach(e => e.classList.remove('spotlight'));
+}
+
+$('coachOk').onclick = () => closeLesson(true);
+$('coachSkip').onclick = () => { skipTutorial(); snd.tap(); };
+
+function skipTutorial() {
+  for (const key of ALL_LEARN) learned.add(key);
+  for (const l of LESSONS) lessonsDone.add(l.id);
+  saveLearning();
+  closeLesson(false);
+  applyLearned();
+}
+
+function lessonTick(s) {
+  if (!myRole) return;
+  if (s.waiting || s.paused || helpOpen) { $('coach').classList.add('hidden'); return; }
+  if (lesson) {
     $('coach').classList.remove('hidden');
-    coachShownAt = performance.now();
-    coachVisible = true;
+    // Urgent lessons whose moment has passed (a gift already chosen) close quietly.
+    if (lesson.urgent && !lesson.when(s)) { closeLesson(true); return; }
+    if (lesson.done && lesson.done(s)) closeLesson(true);
     return;
   }
-  if (step.done(s)) {
-    coachIndex++;
-    coachVisible = false;
-    $('coach').classList.add('hidden');
-  }
+  if (performance.now() - lessonClosedAt < 1800) return;
+  const open = LESSONS.filter(l => lessonFor(l) && !lessonsDone.has(l.id));
+  const next = open.find(l => l.urgent && readyFor(s, l)) || open.find(l => !l.urgent && readyFor(s, l));
+  if (next) showLesson(next, s);
 }
+
+// A soft pulsing ring on the board where the current lesson wants a tap.
+function drawSpotlight(s, now) {
+  if (!lesson || !lesson.target || $('coach').classList.contains('hidden')) return;
+  const t = lesson.target(s);
+  if (!t) return;
+  let x, y, r;
+  if (t.patch) { const src = s.sources.find(p => p.id === t.patch); if (!src) return; const q = P(src.x, src.y); x = q.x; y = q.y; r = 40; }
+  else if (t.plot) { const q = P(t.plot.x, t.plot.y); x = q.x; y = q.y; r = 34; }
+  else if (t.room) { const geo = burrowGeom(s, canvas); const c = cellRect(geo, t.room.c, t.room.r); x = c.x + c.size / 2; y = c.y + c.size / 2; r = c.size * .62; }
+  else if (t.dock) { const geo = burrowGeom(s, canvas); x = geo.ox + geo.cell * .6; y = geo.oy - 6; r = 30; }
+  else return;
+  const pulse = .5 + .5 * Math.sin(now / 280);
+  ctx.strokeStyle = `rgba(255,236,150,${.55 + pulse * .45})`;
+  ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(x, y, r + pulse * 6, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = `rgba(255,255,255,${.25 + pulse * .3})`;
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(x, y, r + 10 + pulse * 10, 0, Math.PI * 2); ctx.stroke();
+  ctx.font = '22px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('👇', x, y - r - 12 - pulse * 5);
+}
+
+// ---------- help: a recap of everything learned so far ----------
+function openHelp() {
+  helpOpen = true;
+  const s = curr;
+  $('helpTitle').textContent = myRole === 'bloom' ? 'Bloom · the meadow' : 'Burrow · the nest';
+  $('helpLede').textContent = myRole === 'bloom'
+    ? 'Send foragers to patches, and spend the nest\'s compost on a richer meadow.'
+    : 'Put tenders in rooms and hands on the dock, and turn the meadow\'s goods into new ants.';
+  const known = LESSONS.filter(l => lessonFor(l) && lessonsDone.has(l.id));
+  $('helpList').innerHTML = known.length
+    ? known.map(l => `<li><b>${l.title(s)}</b><span>${l.summary()}</span></li>`).join('')
+    : '<li><span>Nothing yet. The tutorial will walk you through it step by step.</span></li>';
+  const left = LESSONS.filter(l => lessonFor(l) && !lessonsDone.has(l.id)).length;
+  $('helpAll').classList.toggle('hidden', left === 0);
+  if (curr) onState();
+}
+$('helpBtn').onclick = () => { openHelp(); snd.tap(); };
+$('helpClose').onclick = () => { helpOpen = false; if (curr) onState(); };
+$('helpReplay').onclick = () => {
+  learned = new Set(); lessonsDone = new Set(); lastDoneAt = {};
+  saveLearning(); applyLearned(); resetTool();
+  helpOpen = false; if (curr) onState();
+};
+$('helpAll').onclick = () => { skipTutorial(); helpOpen = false; if (curr) onState(); };
 
 // ---------- layout & coordinates ----------
 function viewportWidth() { return window.visualViewport ? window.visualViewport.width : window.innerWidth; }
@@ -831,17 +1120,17 @@ function handleBloomTap(event) {
   const world = inverseWorld(q.x, q.y);
   const s = curr;
 
-  if (tool === 'waystation' || tool === 'hedge') {
-    cmd({ type: 'work', kind: tool, x: Math.round(world.x), y: Math.round(world.y) });
-    puff(q.x, q.y, tool === 'hedge' ? '#7d9a63' : '#c9a06a', 13);
+  if (tool === 'work') {
+    cmd({ type: 'work', kind: workKind, x: Math.round(world.x), y: Math.round(world.y) });
+    puff(q.x, q.y, workKind === 'hedge' ? '#7d9a63' : '#c9a06a', 13);
     snd.grow();
     resetTool();
     return;
   }
-  if (tool.startsWith('sow:')) {
+  if (tool === 'sow') {
     const plot = plotHit(s, q);
     if (!plot) { floatText(q.x, q.y - 15, 'choose an empty plot'); snd.tap(); return; }
-    cmd({ type: 'sow', plot: plot.i, good: tool.slice(4) });
+    cmd({ type: 'sow', plot: plot.i, good: sowGood });
     puff(q.x, q.y, '#9fbd77', 14);
     floatText(q.x, q.y - 18, 'sown');
     snd.grow();
@@ -1024,6 +1313,7 @@ function frame() {
   canvas = mainCanvas; ctx = mainCtx; drawingMini = false;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   drawBoard(board, state, now);
+  if (board === myRole) drawSpotlight(state, now);
   drawFeedback(dt);
 
   // The partner's half, a little slower to save the battery.
@@ -1049,7 +1339,7 @@ function drawBloom(s, now) {
   drawLandmarks(s, 'meadow');
   drawWorks(s, now);
   for (const src of s.sources) if (src.crew > 0) drawScentTrail(s, src, seasonName, now);
-  if (!drawingMini && (tool === 'waystation' || tool === 'hedge')) drawWorkGuide(s, now);
+  if (!drawingMini && tool === 'work') drawWorkGuide(s, now);
   for (const plot of s.plots) if (!plot.taken) drawPlot(plot, now);
   for (const src of s.sources) drawSource(s, src, now);
   drawMeadowDock(s, seasonName, now);
@@ -1133,7 +1423,7 @@ function drawScentTrail(s, source, seasonName, now) {
 
 function drawPlot(plot, now) {
   const q = P(plot.x, plot.y);
-  const sowing = !drawingMini && tool.startsWith('sow:');
+  const sowing = !drawingMini && tool === 'sow';
   const pulse = .5 + .5 * Math.sin(now / 300 + plot.i);
   ctx.fillStyle = SOIL_COLOR[plot.soil] + (sowing ? .32 + pulse * .15 : .18) + ')';
   ctx.beginPath(); ctx.ellipse(q.x, q.y, 24, 17, 0, 0, Math.PI * 2); ctx.fill();

@@ -915,12 +915,16 @@ function beginGift(g) {
   const keys = Object.keys(deck);
   const start = (g.year * 3 + g.seasonIdx) % keys.length;
   const options = [keys[start], keys[(start + 1 + (g.year % 2)) % keys.length]];
-  g.gift = { chooser, forHalf: chooser === 'bloom' ? 'nest' : 'meadow', options, t: 0 };
+  // The card arrives a little into the season, and much later in a brand-new
+  // colony's first spring, so a new pair learns the basics before any choice
+  // is asked of them. A negative t is "not shown yet".
+  const firstSpring = g.year === 1 && g.seasonIdx === 0;
+  g.gift = { chooser, forHalf: chooser === 'bloom' ? 'nest' : 'meadow', options, t: firstSpring ? -240 : -20 };
 }
 
 function chooseGift(g, key, by) {
   const gift = g.gift;
-  if (!gift || !gift.options.includes(key)) return;
+  if (!gift || gift.t < 0 || !gift.options.includes(key)) return;
   const deck = gift.forHalf === 'nest' ? NEST_GIFTS : MEADOW_GIFTS;
   g.boons[key] = true;
   if (key === 'soil') { const n = Math.min(5, COMPOST_CAP - g.compost); g.compost += n; flowIn(g, 'compost', n); }
@@ -1449,7 +1453,7 @@ function publicState(g) {
     project,
     offers: g.offers.map(k => ({ key: k, ...PROJECTS[k], needs: scaledNeeds(g, k) })),
     votes: { ...g.votes },
-    gift: g.gift ? {
+    gift: g.gift && g.gift.t >= 0 ? {
       chooser: g.gift.chooser, forHalf: g.gift.forHalf, left: Math.max(0, Math.ceil(GIFT_AUTO - g.gift.t)),
       options: g.gift.options.map(k => ({ key: k, ...giftDeck[k] })),
     } : null,

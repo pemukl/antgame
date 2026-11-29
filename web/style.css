@@ -690,7 +690,7 @@ canvas {
 .coach-ant { font-size: 19px; }
 .coach b { color: #49674f; }
 #coachText { flex: 1; line-height: 1.45; }
-#coachSkip { padding: 1px 6px; color: #9c927d; background: transparent; font-size: 18px; }
+#coachSkip { color: #9c927d; background: transparent; }
 
 .postcard {
   position: fixed;
@@ -725,7 +725,7 @@ canvas {
   #seasonPill { font-size: 10px; }
   .colony-readout { min-width: 80px; }
   #antInfo { font-size: 11px; }
-  .soft-pill { display: none; }
+  .soft-pill:not(.door-pill) { display: none; }
   .score-pill { padding: 5px 8px; font-size: 10px; }
   #roleInfo { display: none; }
   .icon-button { width: 30px; height: 30px; }
@@ -971,4 +971,56 @@ canvas {
   .partner-window canvas { width: 120px; }
   .partner-window[data-board="burrow"] canvas { width: 80px; }
   .giftbar { flex-wrap: wrap; }
+}
+
+/* ---------- onboarding ---------- */
+.unlearned, .gated { display: none !important; }
+.spotlight { position: relative; z-index: 3; animation: spotlight 1.4s ease-in-out infinite; border-radius: 14px; }
+@keyframes spotlight {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(240,200,90,.9), 0 0 0 8px rgba(240,200,90,.25); }
+  50% { box-shadow: 0 0 0 3px rgba(240,200,90,.9), 0 0 0 14px rgba(240,200,90,.08); }
+}
+.coach {
+  left: 16px; bottom: 18px; transform: none;
+  width: min(400px, calc(100vw - 32px));
+  display: block; padding: 13px 15px 12px;
+  font-size: 13px; line-height: 1.45;
+}
+.coach-head { display: flex; align-items: center; gap: 7px; margin-bottom: 2px; }
+.coach-head #coachStep { flex: 1; color: #9b7b45; font-size: 10px; font-weight: 750; text-transform: uppercase; letter-spacing: .07em; }
+.coach-skip { padding: 3px 8px; border-radius: 9px; color: #8c8a78; background: transparent; font-size: 10.5px; font-weight: 650; }
+.coach-skip:hover { background: #f1ecd9; }
+.coach h3 { margin: 2px 0 4px; color: #3f5c45; font-family: Georgia, serif; font-size: 19px; font-weight: 500; }
+.coach p { margin: 0 0 9px; }
+.coach-actions { display: flex; align-items: center; gap: 10px; }
+#coachTask { flex: 1; color: #6b5422; font-weight: 750; }
+#coachOk { padding: 7px 14px; border-radius: 11px; color: #fff; background: #587b59; font-size: 12.5px; font-weight: 750; }
+#coachOk.quiet { color: #7f8574; background: #ece8d8; font-weight: 650; font-size: 11px; }
+
+.picker { display: flex; gap: 5px; padding: 4px; border-radius: 13px; background: rgba(88,123,89,.12); }
+.picker button { padding: 6px 9px; border-radius: 10px; color: #4f5c4b; background: #fff; font-size: 11.5px; font-weight: 750; }
+.picker button small { font-weight: 600; opacity: .7; }
+.picker button.on { color: #fff; background: #587b59; }
+.rolebar .role-hint { margin: 0 0 0 auto; color: #7b8573; font-size: 11.5px; max-width: 260px; text-align: right; }
+.rolebar .role-hint:empty { display: none; }
+.good-chip small.up { color: #5f8a4e; }
+.good-chip small.down { color: #a2674a; }
+
+.help-panel { text-align: left; }
+.help-panel h1, .help-panel .eyebrow, .help-panel .lede { text-align: center; }
+.help-list { margin: 14px 0 18px; padding-left: 22px; display: grid; gap: 9px; color: #55604f; font-size: 14px; }
+.help-list li b { display: block; color: #3f5c45; }
+.help-panel > button { display: block; margin: 0 auto; }
+
+@media (max-width: 760px) {
+  .coach { left: 8px; right: 8px; bottom: 8px; width: auto; font-size: 12.5px; }
+  .rolebar .role-hint { display: none; }
+}
+.coach .coach-skip { padding: 3px 8px; font-size: 10.5px; line-height: 1.2; white-space: nowrap; }
+.help-panel > button { padding: 12px 22px; font-weight: 800; font-size: 15px; }
+.waiting-panel .bot-button { padding: 12px 20px; font-weight: 800; }
+@media (max-width: 760px) {
+  #speedBtn { display: none; }
+  .topbar { flex-wrap: wrap; row-gap: 6px; }
+  .door-pill { order: 5; }
 }

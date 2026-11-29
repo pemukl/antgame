@@ -42,6 +42,15 @@ next spring.
 Nothing can die, decay, or be lost. Either player can pause or set the pace
 from ½× to 3×.
 
+## Learning as you go
+
+Nobody needs to read this README to play. A new player sees only the board
+and a short lesson card. Each piece of the interface (the stores, the pinch
+line, compost, the dock crew, building tools, the project, gifts) appears
+when its lesson introduces it, at the moment it first matters, with a
+pulsing ring showing where to tap. **?** recaps everything learned so far and
+can replay the tutorial or reveal everything at once.
+
 ## Seats
 
 - Open the page and choose a seat. A seat held by the bot can be taken

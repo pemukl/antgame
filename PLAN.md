@@ -1,4 +1,38 @@
-# v22 "Many hands" — completed
+# v23 "One thing at a time" — completed
+
+## Target feeling
+
+“I never had to read anything, and I always knew what to do next.”
+
+## Changes
+
+1. A lesson engine in the client. Every interface element carries a
+   `data-learn` key and stays hidden until its lesson introduces it.
+2. Eight basic lessons per seat, in order, each with one concrete action that
+   completes it and a pulsing ring on the board or control.
+3. Just-in-time lessons for gifts, the first project vote, each tier, the
+   Royal Cell, and winter.
+4. The first season gift in a new colony waits four minutes; later gifts
+   arrive 20 seconds into their season.
+5. Less clutter: one Sow tool with a crop picker and one Build tool with a
+   works picker; stores show their net flow instead of in and out; the
+   empty shared strip stays hidden; on phones the pace button lives in the
+   pause menu.
+6. **?** opens a recap of everything learned, with replay and reveal-all.
+
+## Result
+
+- A fresh player sees only the board, the season, the colony's size,
+  pause, help, and seats.
+- Headless walkthroughs of both seats complete the basics with no page
+  errors, on desktop and phone.
+- Simulation checks are unchanged within noise. Re-measuring showed that
+  the meadow supply check swings between −3% and +9% across batches; it is
+  borderline, not passing as v22 reported.
+
+---
+
+# v22 "Many hands" — archived
 
 ## Target feeling
 
