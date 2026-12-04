@@ -1,406 +1,366 @@
-# Bloom & Burrow — v7 "the growing cut" (current)
+# Bloom & Burrow — “many hands”
 
-Playable at **http://taylor.shnei.de:8420/** (or via https://shnei.de/antgame/, which
-forwards there). Open it in two browsers; each player claims a role.
+A design for the next shape of the game. `README.md` describes what runs today
+(v21); this document describes where it is going and why. Numbers here are
+starting values to be tuned against the tests in the last section, not
+measurements.
 
-## v7 — the growing cut (current)
+## Promise
 
-Full redesign per PLAN.md: two interlocking growth engines replace the
-survival game. Everything outside comfort STALLS instead of dying; only the
-queen can die, slowly, against a visible meter.
+Two people on a sofa, a device each, one colony between them. Each runs half
+of a small economy, and each half feeds the other. For about forty minutes
+they nudge it, watch it hum, talk about what it needs next, and end the
+evening with a postcard of something they grew together — and a colony that
+will still be there next week.
 
-**Bloom is a graph game now.** Freehand strokes, pheromone budget, trail
-evaporation, rain-slash, and the winter wipe are gone. Tap a node, tap
-another node (or drag): a permanent trail edge. The network is a tree rooted
-at the dock; ants harvest at every node they pass (both paws). Scarcity is
-**segments** (8 + 2/milestone; 1 per 150 px, max 600 px/edge — trunks hop
-through nodes). Erasing refunds after 5 s; orphaned subtrees gray out for
-10 s and can be re-parented with one new edge. Rain **muddies** (half speed),
-drought enriches far spawns; weather modulates, never erases. Winter is
-planning season: instant refunds, seed markers that sprout at the thaw.
-Depleted wilds with edges remain as **husk junctions** — dead geography
-you're paying segments for, the refactor pressure.
+The measure of success is not how much the players do. It is how often one of
+them says something to the other.
 
-**Burrow farms.** The cellular water sim, gates, sumps, and typed stockpiles
-are gone. Climate is two visible lines: ❄ frost (row 2 → 7.5+0.25/yr in
-winter, 4 in droughts) and 💧 damp (row 14 → 7.5 at the melt peak, +2 in
-autumn rain). The peaks OVERLAP — no row is safe all year, so the nest grows
-a summer wing and a winter wing and everything breathes yearly. **Gardens**:
-seed 1🍯+1🥩 → 4 stages × 12 s in comfort → tap-harvest 3🥩; every 2nd
-harvest yields a 🌰 seed. Garden slots = 1 + milestone. Stockpiles hold both
-foods mixed; damp cells leak 1/10 s. Queen outside comfort loses
-2+1.2/extra-row HP/s (regens +3 in comfort) — sustained neglect kills,
-a near-miss scars.
+## What the current build taught us
 
-**The seed loop couples both ways.** Workers ferry seeds to a 3-slot dock
-LEDGE (separate from the pile, so jams can't block gifts). Bloom plants them
-(≥250 px from the pit — barren ring; ≥80 px spacing): a renewable flower
-(6 cap, +1/8 s in spring/summer, dormant otherwise, dies at age 2) that is
-ALSO a junction node — Burrow grows the seeds, Bloom decides the network's
-skeleton. Foragers also find a seed per 25 nectar delivered, so the meadow
-farm never fully depends on the gardens.
+Twenty-one versions have swung between adding systems and pruning them. The
+measurements from v21 say the problem was never the number of systems:
 
-**Self-regulating economy.** Foragers walk past a food type when the dock
-holds ≥6 of it (visible demand signal); haulers grab whichever good the
-stores are shorter on; when sugar runs out the colony grimly eats protein
-at 2:1 — a glut is dreary, never deadly.
+- **Supply does not matter.** The pantry is pinned at its cap from the second
+  minute of a six-year run to the last. The nest can never use what the meadow
+  sends, so nothing Bloom does changes the outcome.
+- **The busy role is the irrelevant one.** Bloom taps 4.8 times a minute
+  rotating patches whose yield the nest cannot use. Burrow, whose rooms actually
+  set the pace, acts 0.7 times a minute and has nothing left to do once the
+  fourteenth room is placed in year five.
+- **Ants are a score, not an engine.** The colony reaches 166 ants; the last
+  unlock arrives at 88, and none of them has a job a player gave it.
+- **The economy is a line.** Meadow → nest → ants, and it stops there. Almost
+  nothing travels back, so the players are a supplier and a customer rather
+  than two halves of a loop.
+- **There is no evening.** Years repeat with no arc, no ending, and no moment
+  where the two players have to agree on anything.
 
-**Progression = celebration.** Milestones at 10/14/18/24 ants, then every
-+8, each granting +2 segments and +1 garden slot. Colony Bloom score:
-ants×2 + harvests×3 + flowers×4 + stores/5. A year-end **postcard** both
-players see. Warn (autumn→winter, winter→melt) is Burrow's only forecast and
-makes the whole colony work 15 % faster for the season — the pace-scaling
-meta-rule is gone.
+So the rework changes the shape of the economy rather than the count of its
+parts: a loop instead of a line, standing decisions instead of upkeep taps,
+ants that are spent instead of counted, and a sitting with a beginning and an
+end.
 
-Balance verified headlessly (`node server/harness.js 8 8` and 12-year runs):
-8/8 bot couples survive 8 years growing 12→63 ants with milestones ~1/year
-and ~0 s of queen danger; a do-nothing Bloom starves the colony in year 1; a
-do-nothing Burrow loses the queen to the first winter's frost. The harness
-now prints fun proxies per run: actions/min per role, idle seasons, queen
-danger time, growth curve, harvests, flowers planted.
+## Five rules
 
-## v7.1 — feel & fairness
+1. **A loop, not a line.** Everything one half makes is something the other
+   half needs. Goods go down, compost and hands come back up.
+2. **Decisions stand.** A tap changes how the colony runs until someone
+   changes it again. Nothing needs re-tapping to keep working. Put the device
+   down to pour a glass and the colony is exactly as healthy when you return.
+3. **Every ant is a hand.** Population is not a counter; it is the thing both
+   players place. Growth means more hands, and more hands means a bigger
+   engine.
+4. **The pinch crosses the dock.** At any moment exactly one thing is holding
+   the colony back, the game says what it is and whose side it is on, and
+   fixing it should move it to the other player. That seesaw is the hum.
+5. **Nothing is ever lost.** No death, no decay, no upkeep, no timers that
+   expire. A shortage makes a room wait and shows what it is waiting for.
 
-**Winter planning is real now.** A seed planted in winter is tucked under
-the snow as a DORMANT NODE immediately — Bloom can wire next spring's whole
-tree to it while the world sleeps, and it sprouts at the thaw. (Markers as a
-separate write-only concept are gone.)
-
-**No unfair deaths.** Outside ants sprint 1.45× for the entrance in winter
-and the freeze limit is 8 s — a reasonable recall loses nobody; only true
-stragglers freeze. Burrow gets *predictive* line warnings ("the frost is
-creeping toward the queen") ~2 rows before contact, once per ~18 s — a
-heads-up to act on, not a punishment to react to.
-
-**Juice.** Canvas particles + floating text: garden harvest (+3 🥩 puff),
-seeding, tap-feeds, planting, hatches (+1 🐜 burst at the queen), erase
-refunds (+N 〰). Milestones fire confetti and a banner on BOTH screens;
-season turns get a soft center banner (winter tells Bloom "planning season —
-replanning is free"). Queen wears an HP bar when hurt. Unconnected food
-pulses softly on Bloom's map — the to-do list at a glance. The Garden tool
-pulses until the first garden is built (year 1 only).
-
-Re-verified after the changes: 10/10 runs survive 8 years (avg ⭐403,
-harvests up ~25 % thanks to fewer freeze deaths), both lazy modes still die
-in year 1.
-
-## v7.2 — seen with real eyes (headless-browser pass)
-
-A puppeteer rig (`~/.antgame-pptr/`, node 20 via nvm) now drives the actual
-client: real mouse taps on the canvas, both roles, portrait + landscape,
-screenshots of winter/postcard/milestone/drought moments. New dev flags make
-this possible: `DEMO=1` runs bots on BOTH roles alongside any humans,
-`SPEED=N` fast-forwards (as N whole sub-ticks per frame, so fidelity is
-identical to 1×). E.g. `PORT=8432 DEMO=1 SPEED=4 node server.js`.
-
-What the browser pass caught and fixed:
-
-- **moveToward oscillation** (real latent bug): a step larger than the
-  remaining distance overshot the waypoint and could bounce forever — at 4×
-  it starved a whole colony. Movement now clamps to the target; harness
-  growth actually improved at 1×.
-- **Queen drought panic**: the summer dry band used to stress the QUEEN at
-  her summer spot — two alarm fits per summer, with "frost" wording during a
-  heat event. The queen now ignores surface droughts (eggs and gardens still
-  stall); the band label reads "☀ DRY" during droughts, and stalled eggs
-  show ☀ instead of ❄ outside winter.
-- **Bot over-building**: the Burrow bot rushed its whole pantry plan (150
-  cap in year 1). Stockpile steps now wait until caps < 24 + 2·ants.
-- Frost/damp band tints were too heavy over rooms (0.30 → 0.20), the
-  rotated pit label overflowed the canvas, and the segment meter now reads
-  "N free of M".
-
-Verified renders: Bloom landscape + portrait (rotation, edges with marching
-dots, pulsing unconnected-source rings, sprout countdowns, planted-flower
-stems), Burrow (bands + labels, gardens by stage, mixed stockpile dots,
-queen HP bar), milestone confetti + banner, year postcard, winter planning
-view (network under snow, "under the snow" planting, ⚡ prepared pill,
-melt countdown). All interactions exercised through genuine pointer events:
-tap-tap edge, plant, dig, garden seed. Zero page errors.
-
----
-
-# Prototype history (superseded)
-
-## v6 — the calm cut
-
-Playtesting v5.3 showed the game had drifted from cozy to stressful: clay was
-opaque, thirst hit out of nowhere, and half the workforce was permanently off
-eating, drinking, or mopping instead of working. v6 cuts all of that and
-returns to the humming, growth, resource-driven core:
-
-- **Clay geology, soaked earth, and soil saturation are gone.** The ground is
-  plain earth again; every dig takes the same 2 seconds. Rain percolates only
-  into SHALLOW tunnels (nothing below row 8 collects rain except through the
-  entrance), so "dig deep to stay dry" is the whole lesson.
-- **Thirst, drinking, and parched ants are gone.** Water is weather, not a
-  resource.
-- **Bailing is gone.** Pools evaporate near the surface and soak into the
-  earth below them all year round (fastest in summer). Sumps empty
-  themselves; your job is shaping where water goes, never mopping it up.
-- **Per-ant hunger and meal trips are gone.** The colony eats from the
-  stores automatically — a steady sugar drain per ant (2.5× in winter), no
-  walking. Empty stores mean the queen weakens and workers start dying, so
-  the hoard still matters; the errands don't.
-- **Larva hand-feeding is gone.** Workers still ferry protein to the queen
-  (4 pieces per egg — growth still costs resources and labor), but a laid egg
-  simply develops in her warmth. The 🍼 Brood toggle still pauses growth.
-- Rain escalation went back up to **+35%/year** to compensate for the free
-  drainage: bot-vs-bot runs now survive 8+ years with the first real queen
-  scares around year 8, while a do-nothing Burrow drowns or starves the queen
-  by year 2–3 and a do-nothing Bloom starves the colony in year 1.
-
-What remains is exactly the loop the README promises: Bloom gardens a living
-trail network against the weather; Burrow digs, stores, breeds, and walks the
-queen down ahead of the frost and up ahead of the melt; sugar feeds everyone,
-protein becomes ants, and everything crosses the dock.
-
-## v6.1 — tend & tell (current)
-
-Two additions on top of the calm cut, aimed at Burrow's Harvest-Moon feel and
-at rewarding table-talk:
-
-**Tap-feed the brood.** A growing egg gets hungry every ~8s: the nursery
-pulses and raises a 🍼, and Burrow TAPS it to feed every hungry egg in the
-cell (1 sugar each, straight from the stores — your hand does it, no worker
-trip). Hungry eggs stall but never die; ~2 taps raise one ant. Together with
-protein ferrying this makes Burrow a collect-and-grow economy: keep the
-pantry stocked, tap the chirping nursery, watch the colony swell.
-
-**Callouts (📢 Warn).** Bloom alone sees the forecast, and now relaying it is
-a game verb: during autumn the Warn button calls out the coming winter,
-during winter the coming melt. Burrow gets a loud toast plus a live countdown
-in their toolbar — their ONLY advance warning, since the automatic season
-warnings are gone. There is deliberately no explicit reward for it —
-communication pays for itself through the simulation:
-
-- A timely callout (≥15s notice) simply lets the season run at full pace: the
-  colony was ready, winter is short, the hoard survives.
-- A late or missing callout makes the threat itself **slow down** — the frost
-  creeps and the groundwater rises in slow motion (season pace 0.55 at zero
-  notice, scaling back to 1.0 at 15s). Mercy, not punishment: you always have
-  time to react, but the season *drags* — an unwarned winter lasts ~1.8× as
-  long, eats the hoard on real time the whole while, and slow years mean the
-  score (which grows per year survived) climbs slower per minute played.
-
-**Toast diet.** With the callout channel in place, the toast stream was cut
-hard: no season flavor text, no rain announcements (the screen shows rain),
-no laid/hatched/faded/picked-clean notices (all visible), no confirmations
-of your own button presses (the button shows its state). What remains:
-one year/score line, the callout and its off-guard consequence, queen-level
-emergencies (drowning, freezing, colony starving — the only messages both
-players see), per-role losses (drowned/starved/frozen workers, spilled or
-rot-jammed goods, throttled to once per episode), and error feedback for
-your own clicks. The client shows at most 3 toasts at once; info fades in
-4s, warnings in 6s. A full bot-vs-bot year generates ~6 toasts per player.
-
-Both bots play along: the Bloom bot warns with >20s notice each autumn and
-winter, and the Burrow bot tap-feeds hungry eggs promptly, so the balance
-harness exercises the well-communicated path. Verified headlessly: chatty
-bot couples still survive 8+ years; a silenced Bloom bot stretches six
-winters from 150s to 273s of real time, but the colony survives — exactly
-the intended gradient.
-
-## Prototype 3: the fun bet — both players sculpt living flows
-
-Prototype 2 was fun for minutes, then hollow: Bloom clicked every source once,
-Burrow dug a bit, then both watched. The fix is a deeper core verb per side —
-one mechanic each, pushed hard:
-
-**Bloom: hand-drawn stigmergic trails.** You *drag* pheromone trails from the dock
-(they cost budget that regenerates). Trails evaporate constantly — but every ant
-that delivers food reinforces the trail it used. Busy trails glow and persist;
-useless ones fade and die. Rain slashes them, drought triples evaporation, winter
-wipes them, and food spawns farther away every year while distant sources are
-richer. You garden a living road network under weather pressure — the game is
-*where you commit pheromone*, not clicking.
-
-**Geometry is the skill (v3.1).** Trails form a tree rooted at the dock, and a
-delivery reinforces *every stroke on the ant's way home* — so a trunk fed by
-several twigs stays strong almost for free, while the twigs live and die with
-their food. Erasing (or losing) a trunk takes its whole subtree. Ants also have
-two typed paws — one sugar, one protein — and fill both along a single route, so
-a line drawn *through* a flower and a carcass doubles per-trip throughput; the
-spawner deliberately seeds opposite-type sources near existing ones to offer
-those routes. With the tightened budget (1.8/s regen), measured results: a
-through-route beats two spokes on cost AND throughput, and in 5-year headless
-runs the spoke-drawing player starves in year 5 while the identical
-branching-network player finishes healthy. Mini-Metro-style depth — but the
-network is alive: it prunes itself, and traffic is the glue.
-
-**Burrow: real water physics.** Rain pours in at the entrance and *flows* — falls,
-pools, spreads through whatever you dug. Your architecture is the mechanic: drop
-shafts and sumps route water away from the throne room; toggleable gates (limited,
-cost sugar) seal corridors like airlocks; but anything dug below the groundwater
-line seeps in spring, so deep sumps must be gated seasonally. Flooded stockpiles
-spill, eggs drown, and the queen herself drowns after 8 seconds under water —
-verified: ignoring the water kills you in year 1's third rainstorm; a few sump
-cells dug in time keep you dry for years.
-
-**Coupling stayed, and got sharper.** Haulers only bring in goods that have a
-matching typed stockpile cell with room (v5), so excess protein piles up on the
-dock, jams it, and eventually rots — a *visible signal* from Burrow to Bloom:
-"stop trailing carcasses, I need sugar." Bloom alone sees the per-second weather
-forecast; Burrow alone sees the water creeping. Score grows per year survived;
-every year the rain hits ~35% harder.
-
-Balance was tuned headlessly: attentive scripted players survive 5+ escalating
-years; skipping sump work drowns the queen in year 1, and greedy breeding starves
-the colony in year 2.
-
-## Why networked two-browser (prototype 2 rationale)
-
-Prototype 1 put both players on one keyboard and one screen. Prototype 2 gives each
-player their own browser — and that unlocks the thing asymmetric co-op is actually
-about (see *Keep Talking and Nobody Explodes*): **information asymmetry**.
-
-- **Bloom** sees only the meadow — food sources, pheromone trails, the dock from
-  above, and the *weather forecast* ("rain in ~8s", "winter in 20s").
-- **Burrow** sees only the nest — tunnels, stores, queen health, eggs, and the dock
-  from below.
-
-Neither can see the other's screen, so the game forces the conversation the README
-calls "acting on partner's forecasts": Bloom must warn about weather; Burrow must ask
-for protein before laying eggs and report when the stores run low.
-
-## Architecture
+## The economy at a glance
 
 ```
-server/game.js    authoritative simulation (pure JS module, no deps, unit-testable)
-server/server.js  zero-dependency Node http server: static client, role assignment,
-                  POST /join + /cmd, SSE stream /events (20 Hz state broadcasts)
-web/              canvas client — renders only YOUR world, sends mouse commands
+            MEADOW (Bloom)                         NEST (Burrow)
+
+   flowers ──🍯 nectar──┐                 ┌──▶ Nursery ──▶ 🐜 a new hand ──┐
+   leaf piles ─🍃 leaves─┼──▶  DOCK  ──▶ ─┼──▶ Garden ──▶ 🍄 mushroom      │
+   pines ───🟠 resin────┘       ▲         └──▶ Honey pot ─▶ 🍯✦ honey      │
+                                │                  │                       │
+        richer patches ◀── 🟤 compost ◀────────────┘ (from every garden)   │
+        new patches                                                        │
+                                                                           │
+   foragers ◀───────────── THE DOORSTEP ◀──────────────────────────────────┘
+   tenders  ◀───────────── (free hands both players can call)
+
+   surplus of everything ──▶ the shared PROJECT ──▶ a landmark and a perk
 ```
 
-- Server-authoritative: both browsers receive the same state; clients are dumb views.
-  Ant positions interpolate between frames (~2.7 KB/frame at 20 Hz).
-- Roles: first browser to claim Bloom/Burrow holds it while its stream is open;
-  disconnect frees the role, so a refresh rejoins cleanly. Simulation **pauses unless
-  both players are connected** (cozy rule: the world waits for you).
-- Everything crosses the dock: foragers drop goods outside (15-unit buffer that
-  visibly jams), Burrow's ants haul it in. Sugar feeds everyone, protein makes ants.
-- Same seasonal year as prototype 1 (validated by headless multi-year playthroughs):
-  spring/autumn floods below the water line, autumn rain washes trails, winter
-  fast-forward with frost. Queen starves → game over, either player can restart.
+Three raw goods come down, one crafted good goes back up, and new ants arrive
+at a doorstep both players can see. The first evening starts with only
+nectar, leaves, mushrooms, and compost; resin and honey arrive a third of the
+way in.
 
-## Orientation
+## One grammar, two boards
 
-Portrait is the primary layout. Bloom's world renders rotated 90° in portrait —
-the pit (a proper dark hole in the earth) sits at the bottom of the screen and the
-meadow rises above it; you draw trails upward from the hole. The rotation is pure
-client-side presentation (server coordinates never change), so one player can be
-on a portrait phone while the other plays landscape on a laptop.
+Both players have the same two verbs. Only the board differs.
 
-The nest itself is portrait-SHAPED: 16 cells wide × 24 deep — a vertical cut
-through the anthill, per the README. It fills a phone held upright and reads as an
-ant-farm terrarium centered on a desktop.
+- **Send** — tap a place to call a hand from the doorstep to work there. Tap
+  its badge to send it back to the doorstep.
+- **Grow** — spend what your partner's half made to build or improve a place.
 
-The canvas always letterboxes into whatever space the toolbars leave
-(`fitCanvas()` in client.js): the whole world — especially the pit — is always on
-screen, never below the fold. No scrolling, ever.
+If the doorstep is empty, Send moves the hand from that player's own
+least-productive place instead, so reshuffling is always one tap.
 
-## The queen's year (v4) — Burrow's recurring loop
+### Bloom — the meadow, in one sentence
 
-Burrow used to go quiet once the base was built. Now the queen is a movable
-piece and the seasons pull her in opposite directions, forever:
+*Decide where the foragers go, and turn the nest's compost into a richer
+meadow.*
 
-- **Eggs develop only within 3.5 cells of the queen**, and hatch 40% faster in
-  the warm top rows — so in spring/summer she belongs UP by the nursery.
-- **In winter the frost creeps downward** (row 2 → ~7 over the season); a queen
-  above the line freezes fast — so she must be carried DOWN into a bunker.
+- **Patches** give nectar, leaves, or resin. Each has a richness of one to
+  three leaves and holds one more forager than its richness.
+- **Each extra forager on a patch brings a little less.** The first gets a
+  full load every trip, the second about 60% more between them, the third
+  about 30% more again. Fullness is still drawn on the patch and it still
+  breathes, but it settles to a steady level by itself. Rotation is no longer
+  a job. Spreading out is simply better than piling up, until the good you
+  need lives on only one patch.
+- **Distance is real.** A far patch takes longer per trip, so near patches are
+  worth more per hand and far ones are worth improving.
+- **Grow with compost.** Enrich a patch by one leaf, or sow a new patch on one
+  of the meadow's open plots, choosing what grows there. Plots are fixed
+  places with a visible soil — sunny, damp, sheltered — that says which season
+  will favour whatever is sown.
+- **Works**, from the second tier: a **waystation** shortens every trip from
+  the patches in its ring; a **hedgerow** lets the patches in its ring regrow
+  faster and so carry one more forager without thinning. Both keep their
+  rings, previews, and overlap from v20.
 
-Tap the queen, tap a chamber: workers carry her (slowly — plan ahead of the
-weather). The grid is now a coarse 12×18: fewer, fatter cells, each dig a
-real decision.
+Bloom's long game is the map: which plots to sow with what, which corner to
+make rich, where two rings overlap.
 
-## Burrow rework (v5, trimmed in v6) — flowing water, brood as labor
+### Burrow — the nest, in one sentence
 
-Playtesting showed Burrow went stale after one good setup: a single sump at the
-entrance beat the water forever, eggs were a button, and once the pit stood
-there was nothing left to do. v5 attacked all three (v6 later pruned the
-excesses):
+*Decide which rooms run, and turn the meadow's goods into more hands.*
 
-**Rain reaches only the shallows.** The entrance hole drinks the surface
-stream directly; every other column seeps rain into its topmost open cell,
-fading with depth and stopping entirely below row 8. Closed gates are roofs
-and shed everything. Pools evaporate near the surface and soak into the earth
-below them all year round, so sumps drain themselves.
+- **Rooms need a tender.** A room with no hand in it rests. This replaces
+  work shifts, focus, and the nursery reserve switch with one visible fact: an
+  ant is standing in the room or it is not.
+- **Garden:** 1🍃 → 1🍄, and every harvest also leaves 1🟤 compost.
+- **Nursery:** 2🍯 + 1🍄 → one new hand, who walks to the doorstep.
+- **Honey pot** (second tier): 3🍯 → 1 honey, slowly. Honey pays for room
+  upgrades and projects.
+- **The dock crew** is a room too, with up to three places. Its hands carry
+  goods down and compost up. An understaffed dock is a pinch like any other.
+- **Grow with raw goods.** New rooms cost leaves and nectar; from the second
+  tier they also cost resin. A room can be deepened once, with honey and
+  resin, to hold a second tender and run two batches side by side.
+- **Layout still matters.** Gardens help neighbouring rooms, the hearth helps
+  nurseries, exactly as today. Adjacency rewards a plan without punishing the
+  lack of one.
 
-**The groundwater rises in spring.** `waterTable()` swells from row 14 up to
-~row 8.5 mid-spring and recedes. The deep winter bunker floods from below every
-year: frost pushes the queen down each winter, the melt pushes her back up each
-spring. There is no permanently safe depth — the migration IS the game.
+Burrow's long game is the ratio: how many gardens per nursery, when to stop
+raising hands and start making honey, which room deserves the next tender.
 
-**Reproduction is labor, not a button.** The egg tool is gone. Workers carry
-protein to the queen (4 pieces per egg); when fed she lays automatically into
-an **adjacent nursery** — and only there — and the egg develops in her warmth,
-pausing to raise a 🍼 whenever it wants a tap-feed (see v6.1). A 🍼 Brood
-toggle pauses the protein ferrying when you don't want growth. Feeding the
-colony itself is automatic: sugar drains steadily from the stores per ant
-(2.5× in winter), and empty stores mean a weakening queen and dying workers.
+### The doorstep
 
-**Typed, scarce storage.** A stockpile cell holds 10 pieces of ONE type; tap it
-again with the stockpile tool to flip it sugar↔protein (when empty). Haulers
-only bring in what has a matching dry cell — protein backing up on the dock is
-the visible "stop trailing carcasses" signal, and past 5 pieces it *rots* (a
-pressure valve so a jam can't be permanent). The 60%-protein hauler rule died;
-you shape the ratio by building cells.
+Every new ant walks to the nest entrance and naps in the sun. Both players
+see the doorstep at all times, and either may call a hand from it. Nobody can
+take a hand off the other player's board, but either can send their own back.
 
-**Deconstruction.** The Fill tool removes a room (first tap; spilling its
-contents) and backfills a plain tunnel (second tap, done by a worker). Filling
-shrinks your rain-catching surface, reroutes water, and un-digs mistakes.
+This is the central shared decision of the game and it recurs with every
+birth: *does this one go out or stay in?* Sometimes the pinch answers it.
+Often it does not, and the players have to talk.
 
-**Tried and cut again (v5.1–5.3 → v6).** A whole survival layer lived here
-for a while: random clay geology, soaked earth that dug slower, ant thirst
-with drinking reservoirs, per-ant meal trips, and player-ordered bailing.
-It made the game stressful and opaque rather than deep — see "v6 — the calm
-cut" at the top. Rock pockets had already been cut in v5.2 for the same
-reason.
+A napping ant costs nothing. It is an invitation, not a problem.
 
-Balance is verified headlessly (`node server/harness.js 8 10`): bot-vs-bot
-runs survive 8+ years with the first queen scares around year 8, a do-nothing
-Burrow drowns or starves the queen by year 2–3, and a do-nothing Bloom
-starves the colony in year 1.
+## The pinch
 
-Other ideas considered for Burrow depth, not yet built: fungus contamination
-arriving via dock goods (quarantine gates), pests, and a fungus-garden economy
-(README stage 6).
+One soft line, identical on both screens, always present:
 
-## Solo testing: the bot partner
+> 🍃 Leaves are thin — the meadow's move.
+> 🍯 The pantry is brimming with nectar — the nest's move.
+> 📦 Goods are queueing at the dock — the nest's move.
+> 💤 Two hands are napping on the doorstep — anyone's move.
 
-Join a role, then click "🤖 Play with a bot partner" on the waiting screen — or
-open `/?role=bloom&bot=1` directly. A server-side bot (`server/bot.js`) plays the
-other role using the strategies from the balance harness: the Bloom bot builds
-branching trail networks and recalls before winter; the Burrow bot manages labor
-allocation, digs sumps ahead of the rains, expands storage, and breeds. A human
-joining a bot-held role takes over seamlessly; the lobby shows "🤖 bot playing —
-join to take over". The game still pauses when no human is connected.
+It names the single stage that has waited longest over the last twenty
+seconds: a room starved of a good, a good with nowhere to go, a queue at the
+dock, or idle hands. It never shows two things, never uses alarm colours, and
+never counts down. When nothing is waiting it says the colony is humming, and
+means it.
 
-## Controls
+The pinch replaces the supply forecast, the need card, and most toasts. Next
+to it, every good shows two small numbers — arriving and used per minute — so
+a player who likes to read the engine can, and one who does not can simply
+follow the sentence.
 
-- **Bloom:** drag trails from the dock; buttons for *Recall*, *Erase*, and
-  *📢 Warn* (autumn: winter callout; winter: melt callout).
-- **Burrow:** tool palette (Dig / Stockpile / Nursery / Gate / Fill) + click a
-  cell; 🍼 Brood toggle; slider sets how many workers go outside. Tap the queen,
-  then a chamber, to move her. Tap a pulsing 🍼 nursery to feed its eggs.
+Tapping any good on the shared strip **asks** for it: the good glows on the
+partner's screen for a few seconds. It is the whole communication system, and
+it exists mostly as a prompt to say the thing out loud.
 
-## Deploy notes
+## The project
 
-- Start/restart: `server/run.sh` (nohup on port 8420). Not yet persisted across
-  reboots — add `@reboot /home/marc/antgame/server/run.sh` to `crontab -e` if wanted.
-- `/var/www/html/antgame → /home/marc/antgame/web`; apache serves the client over
-  https, but the page immediately hops to `http://<host>:8420/` so the SSE/API is
-  same-origin (browsers block plain-http API calls from an https page). For a proper
-  `https://antgame.shnei.de`, copy the proxy pattern from
-  `/etc/apache2/sites-enabled/python.conf` pointing at `127.0.0.1:8420` (needs sudo).
+There is always one shared project standing at the dock, and it is the sink
+that never fills. Whenever a good is above half of its pantry space, the
+spare flows into the project by itself; rooms are always served first. A
+supply the nest cannot use is therefore never wasted, which is what makes the
+meadow matter at every stage of the game.
 
-## What to playtest
+When a project completes it leaves a permanent landmark and a colony-wide
+perk, and three more are offered. **Starting the next one takes both players
+tapping the same card.** A few from the deck:
 
-1. Do the hidden halves actually produce table-talk, or do players just grind silently?
-2. Is the pause-when-alone rule right, or should the world keep humming?
-3. Does Bloom have enough to *do* compared to Burrow's builder toolkit?
+| Project | Mostly eats | Leaves behind |
+|---|---|---|
+| The Great Root | leaves, compost | A second lane at the dock |
+| The Rain Barrel | nectar, resin | Damp plots are favoured in every season |
+| The Sun Terrace | resin, mushrooms | Two more plots open in the meadow |
+| The Deep Gallery | resin, honey | Room for four more chambers |
+| The Long Table | mushrooms, honey | Napping hands quietly help the dock |
+| The Royal Cell | honey, a lot of it | A princess for the winter flight |
 
-## Cut for now
+A first evening should finish three or four. The Royal Cell can be built more
+than once and is what the year is ultimately for.
 
-Bigs/repletes/aphids/fungus, research order, surface terraforming, queen relocation,
-rooms/multiple games per server, chat (assume voice or same room), sound, HTTPS.
+## An evening is a year
+
+One sitting is one colony year: about thirty-five minutes on the clock at 1×,
+closer to forty-five with talking. Either player may still pause, or set the
+pace from half to triple speed.
+
+| Season | Length | The economy leans | The shared beat |
+|---|---|---|---|
+| Spring | 10 min | Flowers flush; sunny plots favoured | Bloom chooses a gift for the nest |
+| Summer | 10 min | Long days, quicker trips | Burrow chooses a gift for the meadow |
+| Autumn | 10 min | Leaf fall and resin; sheltered plots favoured | Bloom chooses a gift for the nest |
+| Winter | 4 min | The meadow sleeps | Both keep the nest; the flight; the postcard |
+
+**A season is a soft turn.** Each one changes which patches are worth a hand,
+so both players have a reason to look up and rearrange a few things, then sit
+back for several minutes while it runs.
+
+**Season gifts.** At each turn one player is shown two small boons *for the
+other player's half* and picks one — quicker tenders or a deeper pantry for
+the nest; faster regrowth or lighter feet for the meadow. You cannot choose
+well without asking your partner what they need. The card does not pause the
+game and picks itself kindly if ignored.
+
+**Winter is for sitting together.** The foragers come home and both screens
+show the nest. Bloom's hands keep the rooms company, which speeds them, and
+both players pour the stores into whatever the project still needs. Then
+every finished princess takes flight, and the year closes on a postcard:
+hands raised, patches sown, rooms dug, landmarks built, princesses flown, and
+a small map of the meadow and nest as the two of them left it.
+
+There is no failing a year. A colony with no princess “wintered well”. One,
+two, or three flights are the gentle version of a score.
+
+**The colony is kept.** The next sitting opens on the following Spring with
+everything in place, a few new plots and chambers within reach, and a
+slightly hungrier deck of projects. The postcards collect on a shelf in the
+lobby. The thing a couple comes back to is not a high score. It is theirs.
+
+## Growth
+
+The colony opens with eight hands: three foraging, three in the nest (garden,
+nursery, dock), and **two napping on the doorstep** — so each player's first
+tap is the central decision of the game. As in v21 the starter rooms begin
+one beat before their payoff, so the first mushroom and the first birth
+arrive within seconds.
+
+Population opens the game up in tiers:
+
+| Hands | Opens |
+|---|---|
+| 8 | Nectar, leaves, mushrooms, compost; four patches of nine plots; the first project |
+| 14 | Resin pines; honey pots; a third dock place |
+| 22 | Meadow works; deepening rooms |
+| 30 | The Royal Cell joins the project deck |
+
+A first year should end at roughly forty hands, few enough that each is still
+an ant you placed. Brood grows hungrier by one nectar per tier, which keeps
+growth gently accelerating rather than explosive and keeps nectar honest as
+the scarce lane.
+
+Starting rates, chosen so that one forager feeds between one and two rooms and
+no ratio is obvious in advance:
+
+| | Rate |
+|---|---|
+| One forager, plain near patch | about 3 goods a minute |
+| Garden | 1🍃 every 30 s |
+| Nursery | one hand every 90 s |
+| Honey pot | 1 honey every 60 s |
+| One dock hand | about 8 goods a minute, either direction |
+| Enrich a patch / sow a plot | 3 / 4 compost |
+
+## What each player sees
+
+- **Their own board**, full screen, drawn as today.
+- **The shared strip** along the top, identical for both: the season dial, the
+  doorstep, the pinch, each good with its two flow numbers, and the project.
+- **A window onto the other half**: a small live view of the partner's board
+  in a corner. It is read-only and it is there so that “look what I just
+  built” has something to point at.
+
+Sound carries the state too. Each working room and each loaded forager adds a
+quiet voice, so a colony that is running well is audibly fuller than one that
+is waiting. The hum should be literal.
+
+## Deliberately absent
+
+- **Upkeep taps.** No rotating patches by hand, no collecting finished work,
+  no re-opening anything.
+- **Sliders and shifts.** Hands are placed one visible ant at a time. This
+  brings back per-ant placement, which earlier versions cut, on purpose: what
+  was cut was an abstract ratio to manage, and what returns is an ant standing
+  in a room.
+- **Timed objectives.** Seasonal wishes are replaced by a project that waits
+  forever and gifts that cannot be missed.
+- **Storage buildings.** The pantry grows with the colony; the project absorbs
+  the rest.
+- **Extra meters.** No chorus, focus glow, familiarity, forecast strip, or
+  score formula. The pinch, the flows, and the postcard cover all of it.
+- **Anything that can go wrong.** No death, decay, starvation, frost, queen
+  health, or destructive weather, and no way to harm the other half.
+
+## From v21 to here
+
+| Today | Becomes |
+|---|---|
+| Trails with one forager each, capped at five | Any free hand, on any patch with room |
+| Fullness tiers and manual rotation | The same fullness, settling by itself; diminishing returns per extra forager |
+| Root-seeds, slow and rare | Compost, steady, from every garden harvest |
+| Eight fixed patches | Four to start, the rest sown on fixed plots |
+| Waystation and hedgerow | Kept, as second-tier works bought with compost |
+| Automatic room crews, focus, reserve | One tender per room |
+| Surplus → seed progress | Surplus → the project |
+| Colony wishes | Projects and season gifts |
+| Larders, supply forecast, need card | Removed; the pinch and flow numbers |
+| Milestones for trails and room slots | Tiers that open goods and buildings |
+| 174-second years, endless | A 34-minute year that ends, in a colony that persists |
+
+Build it in an order that proves the riskiest claim first:
+
+1. **Hands and the pinch.** Doorstep, Send on both boards, standing foragers
+   with diminishing returns, tenders, the pinch line. No new goods. If the
+   pinch does not cross the dock, nothing after this matters.
+2. **The loop.** Compost up, enriching and sowing, the project as the
+   surplus sink.
+3. **The evening.** Long seasons, gifts, winter in the nest, the postcard,
+   the kept colony.
+4. **The second tier.** Resin, honey, deepened rooms, works, the Royal Cell
+   and the flight.
+
+## How we will know
+
+Each of these is checked by the bot harness or by watching two people play.
+A version that fails one is not done.
+
+- **Supply matters.** Giving either half 20% more capacity raises the year's
+  final hands by at least 5%. (Measured before v20, extra meadow supply was
+  worth exactly 0%; v21's pantry still sits at its cap.)
+- **The seesaw.** Neither side holds the pinch for more than 60% of a year,
+  and it changes sides at least once every two minutes on average.
+- **The glass of wine.** Three minutes with no input from either player
+  loses nothing and leaves both halves still running.
+- **Even hands.** Each player makes between one and three decisions a minute,
+  and the two are within a factor of two of each other. (v21: 4.8 and 0.7.)
+- **No upkeep.** Zero actions in a year are needed merely to keep something
+  running as it was.
+- **One sentence.** A new player can say what their role is after the first
+  minute, without the coach.
+- **The talk test.** At least one decision each season cannot be made well
+  without asking the other person.
+- **The ending.** A year at 1× finishes inside fifty minutes, on a postcard
+  both players want to look at.
+
+## Open questions
+
+- **Past forty hands.** In later years single-ant placement will stop
+  scaling. Deepened rooms holding small crews is the likely answer, but it
+  should be designed against a real second-year save, not guessed.
+- **One device.** A shared-screen mode for one tablet between two people would
+  suit the setting well and is not designed here.
+- **Solo with the bot.** The bot can place hands, but a partner who never
+  talks removes the point of the doorstep. Solo may want the bot to state its
+  wants through the Ask glow.

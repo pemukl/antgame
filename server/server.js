@@ -8,7 +8,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { createGame, tick, command, publicState } = require('./game');
+const { createGame, tick, command, publicState, score, colonyTier } = require('./game');
 const bot = require('./bot');
 
 const PORT = process.env.PORT || 8420;
@@ -18,9 +18,32 @@ const BROADCAST_EVERY = 1;   // broadcast every tick
 // dev flags for visual testing: DEMO=1 runs bots on BOTH roles (alongside any
 // humans — watch or interfere), SPEED=N fast-forwards the simulation clock
 const DEMO = !!process.env.DEMO;
-const SPEED = Math.max(0.1, +(process.env.SPEED || 1));
+// Pace is a shared, in-game setting rather than a launch flag: one colony, one
+// clock. SPEED only chooses where the dial starts.
+const SPEEDS = [0.5, 1, 1.5, 2, 3];
+let simSpeed = Math.max(0.1, +(process.env.SPEED || 1));
+let speedAcc = 0;
 
 let game = createGame();
+
+// ---- the chronicle: what this pair has grown together, across sessions ----
+// One tiny JSON file (only /home/node persists redeploys — this is under it).
+// It exists for exactly one feeling: opening the lobby tomorrow and seeing
+// "best colony so far" — a record you both hold, asking to be outgrown.
+const CHRON_PATH = path.join(__dirname, 'chronicle.json');
+let chronicle = { colonies: 0, best: { score: 0, year: 0, ants: 0, tier: '' }, lastPlayed: null };
+try { chronicle = { ...chronicle, ...JSON.parse(fs.readFileSync(CHRON_PATH, 'utf8')) }; } catch (e) { /* first dawn */ }
+function chronicleUpdate(final) {
+  const b = chronicle.best;
+  const sc = score(game);
+  if (sc > b.score) {
+    chronicle.best = { score: sc, year: game.year, ants: game.ants.length, tier: colonyTier(game.ants.length) };
+  }
+  if (final) chronicle.colonies++;
+  chronicle.lastPlayed = new Date().toISOString().slice(0, 10);
+  try { fs.writeFileSync(CHRON_PATH, JSON.stringify(chronicle)); } catch (e) { /* disk hiccup — next time */ }
+}
+let prevYear = 1, prevOver = false;
 let manualPaused = false;
 // role -> { token, res (open SSE response or null), joinedAt, everConnected }
 //        | { bot: true }   — a bot partner playing that role
@@ -30,8 +53,6 @@ let manualPaused = false;
 // role takes over from the bot.
 const players = { bloom: null, burrow: null };
 const botStates = { bloom: null, burrow: null };
-let wasBothConnected = false;
-let lastPairToast = 0;
 const JOIN_GRACE_MS = 10000;
 
 const MIME = {
@@ -55,8 +76,6 @@ function roleStatus(role) {
 function addBot(role) {
   players[role] = { bot: true };
   botStates[role] = bot.newBotState();
-  game.toasts.push({ id: Date.now(), msg: `A 🤖 bot has taken over ${role.toUpperCase()} — a human can join anytime.`, bad: false, role: 'all' });
-  if (game.toasts.length > 12) game.toasts.shift();
 }
 function roleByToken(token) {
   if (!token) return null;   // bots have no token — never match them
@@ -113,11 +132,13 @@ const server = http.createServer(async (req, res) => {
     const role = roleByToken(body.token);
     if (!role) return sendJSON(res, 403, { error: 'unknown token' });
     if (body.type === 'restart') {
-      if (game.gameOver) {
-        game = createGame();
-        manualPaused = false;
-        for (const r of ['bloom', 'burrow']) if (players[r] && players[r].bot) botStates[r] = bot.newBotState();
-      }
+      // Restart is available from the pause menu as a shared, recoverable
+      // decision. The client requires a deliberate second tap.
+      if (!game.gameOver) chronicleUpdate(true);
+      game = createGame();
+      prevYear = 1; prevOver = false;
+      manualPaused = false;
+      for (const r of ['bloom', 'burrow']) if (players[r] && players[r].bot) botStates[r] = bot.newBotState();
     } else if (body.type === 'pause') {
       manualPaused = !manualPaused;
       game.toasts.push({
@@ -127,6 +148,22 @@ const server = http.createServer(async (req, res) => {
         role: 'all',
       });
       if (game.toasts.length > 12) game.toasts.shift();
+    } else if (body.type === 'speed') {
+      // Either player may set the pace; both live in the same colony.
+      const next = SPEEDS.includes(+body.speed) ? +body.speed : 1;
+      if (next !== simSpeed) {
+        simSpeed = next;
+        speedAcc = 0;
+        game.toasts.push({
+          id: Date.now(),
+          msg: next === 1
+            ? `${role.toUpperCase()} set the colony back to its natural pace.`
+            : `${role.toUpperCase()} set the pace to ${next}×.`,
+          bad: false,
+          role: 'all',
+        });
+        if (game.toasts.length > 12) game.toasts.shift();
+      }
     } else if (body.type === 'bot') {
       // summon a bot partner for the OTHER role (if no human holds it)
       const other = role === 'bloom' ? 'burrow' : 'bloom';
@@ -164,6 +201,7 @@ const server = http.createServer(async (req, res) => {
       roles: { bloom: roleStatus('bloom'), burrow: roleStatus('burrow') },
       gameOver: game.gameOver,
       edges: game.edges.length, ants: game.ants.length, // handy for headless tests
+      chronicle,
     });
   }
 
@@ -185,15 +223,14 @@ setInterval(() => {
   // run when both seats are filled AND at least one is a live human
   const anyHuman = connected('bloom') || connected('burrow');
   const both = DEMO ? anyHuman : (sb !== 'free' && su !== 'free' && anyHuman);
-  if (both && !wasBothConnected && !game.gameOver && Date.now() - lastPairToast > 30000) {
-    lastPairToast = Date.now();
-    game.toasts.push({ id: Date.now(), msg: 'Both players connected — the colony stirs!', bad: false, role: 'all' });
-    if (game.toasts.length > 12) game.toasts.shift();
-  }
-  wasBothConnected = both;
   if (both && !manualPaused && !game.gameOver) {
-    // SPEED fast-forwards by running whole sub-ticks — same fidelity as 1×
-    for (let i = 0; i < Math.round(SPEED) && !game.gameOver; i++) {
+    // Pace changes how many whole sub-ticks a frame runs — same fidelity at
+    // every speed. The accumulator carries the remainder so half speeds simply
+    // skip frames instead of shortening them.
+    speedAcc += simSpeed;
+    const steps = Math.floor(speedAcc);
+    speedAcc -= steps;
+    for (let i = 0; i < steps && !game.gameOver; i++) {
       for (const r of ['bloom', 'burrow']) {
         if (DEMO && !botStates[r]) botStates[r] = bot.newBotState();
         if ((DEMO || (players[r] && players[r].bot)) && botStates[r]) bot.act(game, r, botStates[r], TICK);
@@ -202,9 +239,16 @@ setInterval(() => {
     }
   }
 
+  if (game.year !== prevYear) { prevYear = game.year; chronicleUpdate(false); }
+  if (game.gameOver && !prevOver) chronicleUpdate(true);
+  prevOver = game.gameOver;
+
   const state = publicState(game);
   state.waiting = !both;
   state.paused = manualPaused;
+  state.speed = simSpeed;
+  state.speeds = SPEEDS;
+  state.chronicle = chronicle;
   state.roles = { bloom: sb, burrow: su };
   const msg = `data: ${JSON.stringify(state)}\n\n`;
   for (const role of ['bloom', 'burrow']) {
